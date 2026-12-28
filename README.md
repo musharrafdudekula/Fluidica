@@ -118,7 +118,7 @@ flowchart LR
 2. **Store:** Songs, likes and lyrics are kept in a Room database on the phone.
 3. **Play:** A foreground service keeps the music going while the app is in the background.
 4. **Colour:** The Palette library picks the main colours from the artwork and the player follows them.
-5. **Lyrics:** The song title and artist are sent to LRCLIB when you tap Fetch, and the result is saved for next time.
+5. **Lyrics:** The song title and artist are sent to LRCLIB when you tap Fetch.
 
 ## Installation & Setup
 
