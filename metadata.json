@@ -1,0 +1,6 @@
+{
+  "name": "Fluidica",
+  "description": "A beautiful music player featuring Apple's Liquid Glass UI, automatic local storage audio scanning, live lyrics powered by Gemini, and custom color themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
