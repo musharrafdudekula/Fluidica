@@ -66,36 +66,12 @@ fun LinkDownloaderTab(
         }
     }
     
-    // Quality & Format States
-    val qualities = listOf(
-        "320" to "Ultra HQ (320 kbps) 💎",
-        "256" to "Very HQ (256 kbps) 🔥",
-        "192" to "High Quality (192 kbps) ⚡",
-        "128" to "Standard (128 kbps) 🎵",
-        "96" to "Low Quality (96 kbps) 💤"
-    )
-    var selectedQualityIndex by remember { mutableStateOf(2) } // default 192 kbps
-    
-    val formats = listOf(
-        "mp3" to "MP3 format (.mp3)",
-        "m4a" to "M4A format (.m4a)",
-        "wav" to "WAV format (.wav)",
-        "opus" to "OPUS format (.opus)",
-        "flac" to "FLAC format (.flac)"
-    )
-    var selectedFormatIndex by remember { mutableStateOf(0) } // default mp3
-
     // Editable Metadata (Populated when MetadataFetched)
     var editableTitle by remember { mutableStateOf("") }
     var editableArtist by remember { mutableStateOf("") }
     var editableAlbum by remember { mutableStateOf("") }
     var editableGenre by remember { mutableStateOf("") }
     
-    var isQualityDropdownExpanded by remember { mutableStateOf(false) }
-    var isFormatDropdownExpanded by remember { mutableStateOf(false) }
-    var isEditQualityDropdownExpanded by remember { mutableStateOf(false) }
-    var isEditFormatDropdownExpanded by remember { mutableStateOf(false) }
-
     // Synchronize editable states when metadata is loaded
     LaunchedEffect(downloadState) {
         val state = downloadState
@@ -103,12 +79,7 @@ fun LinkDownloaderTab(
             editableTitle = state.title
             editableArtist = state.artist
             editableAlbum = "Downloads"
-            editableGenre = when (state.sourceProvider?.lowercase()) {
-                "youtube" -> "YouTube"
-                "spotify" -> "Spotify"
-                "soundcloud" -> "SoundCloud"
-                else -> "Web Link"
-            }
+            editableGenre = "Web Link"
         }
     }
 
@@ -246,81 +217,6 @@ fun LinkDownloaderTab(
                 
                 Spacer(modifier = Modifier.height(14.dp))
                 
-                // Audio Quality & Format (iOS grouped settings rows)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-                ) {
-                    // Row 1: Audio Quality
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { isQualityDropdownExpanded = true }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Audio Quality",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = qualities[selectedQualityIndex].first + " kbps",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                    
-                    Divider(color = if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.1f), modifier = Modifier.padding(horizontal = 14.dp))
-                    
-                    // Row 2: Format
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { isFormatDropdownExpanded = true }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Format",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = formats[selectedFormatIndex].first.uppercase(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -370,9 +266,7 @@ fun LinkDownloaderTab(
                                     title = "",
                                     artist = "",
                                     album = "",
-                                    genre = "",
-                                    quality = qualities[selectedQualityIndex].first,
-                                    format = formats[selectedFormatIndex].first
+                                    genre = ""
                                 )
                                 Toast.makeText(context, "Added to download queue!", Toast.LENGTH_SHORT).show()
                                 urlInput = ""
@@ -424,7 +318,7 @@ fun LinkDownloaderTab(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
-                                text = "Paste a track URL from YouTube, Spotify, etc., then click Analyze to download and sync to your local library.",
+                                text = "Paste a direct link to an audio file (.mp3, .m4a, .flac and others). Tap Preview to check it first, or Quick Fetch to save it straight away. The file is saved in its original format and quality. Links from streaming services aren't supported.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 textAlign = TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -454,102 +348,7 @@ fun LinkDownloaderTab(
                 
                 is DownloadState.MetadataFetched -> {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // 1. Quality & Format Card (iOS Grouped settings layout)
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 16.dp)
-                                .border(
-                                    width = 0.5.dp,
-                                    color = if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.1f),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "Download Settings",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground),
-                                    modifier = Modifier.padding(bottom = 12.dp)
-                                )
-                                
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-                                ) {
-                                    // Audio Quality Row
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { isQualityDropdownExpanded = true }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column {
-                                            Text("Audio Quality", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onBackground)
-                                            Text("Select bit rate", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = qualities[selectedQualityIndex].first + " kbps",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Default.ChevronRight,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                    
-                                    Divider(color = if (isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.1f), modifier = Modifier.padding(horizontal = 14.dp))
-                                    
-                                    // Audio Format Row
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { isFormatDropdownExpanded = true }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column {
-                                            Text("Audio Format", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onBackground)
-                                            Text("Select export format", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = formats[selectedFormatIndex].first.uppercase(),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Default.ChevronRight,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Track Metadata Customizer Card
+                        // Track Metadata Customizer Card
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -741,9 +540,7 @@ fun LinkDownloaderTab(
                                             title = editableTitle,
                                             artist = editableArtist,
                                             album = editableAlbum,
-                                            genre = editableGenre,
-                                            quality = qualities[selectedQualityIndex].first,
-                                            format = formats[selectedFormatIndex].first
+                                            genre = editableGenre
                                         )
                                     },
                                     modifier = Modifier
@@ -784,7 +581,7 @@ fun LinkDownloaderTab(
                             CircularProgressIndicator(strokeWidth = 3.dp, color = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                "Requesting stream from download node...",
+                                "Connecting…",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center
@@ -1008,29 +805,6 @@ fun LinkDownloaderTab(
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
-
-    // iOS Action Sheets for Quality & Format
-    MaterialActionSheet(
-        visible = isQualityDropdownExpanded,
-        title = "Select Audio Quality",
-        options = qualities,
-        onDismiss = { isQualityDropdownExpanded = false },
-        onSelect = { valSelected -> 
-            val idx = qualities.indexOfFirst { it.first == valSelected }
-            if (idx != -1) selectedQualityIndex = idx
-        },
-    )
-
-    MaterialActionSheet(
-        visible = isFormatDropdownExpanded,
-        title = "Select Audio Format",
-        options = formats,
-        onDismiss = { isFormatDropdownExpanded = false },
-        onSelect = { valSelected -> 
-            val idx = formats.indexOfFirst { it.first == valSelected }
-            if (idx != -1) selectedFormatIndex = idx
-        },
-    )
 }
 
 @Composable
@@ -1188,16 +962,16 @@ fun DownloadQueueItem(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                        Text(
-                            text = "${task.quality}kbps • ${task.format.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        // The format is known once the file is saved
+                        val savedFormat = (task.state as? DownloadState.Success)
+                            ?.song?.dataUri?.substringAfterLast('.', "")?.uppercase().orEmpty()
+                        if (savedFormat.isNotBlank()) {
+                            Text(
+                                text = "• $savedFormat",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
                 
@@ -1287,36 +1061,6 @@ fun DownloadQueueItem(
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MaterialActionSheet(
-    visible: Boolean,
-    title: String,
-    options: List<Pair<String, String>>,
-    onDismiss: () -> Unit,
-    onSelect: (String) -> Unit
-) {
-    if (visible) {
-        ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(text = title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 16.dp))
-                LazyColumn {
-                    items(options) { option ->
-                        ListItem(
-                            headlineContent = { Text(option.second) },
-                            modifier = Modifier.clickable {
-                                onSelect(option.first)
-                                onDismiss()
-                            }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(32.dp))
             }
         }
     }

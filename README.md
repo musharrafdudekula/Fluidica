@@ -44,9 +44,9 @@ Fluidica plays the music already on your phone. It scans your storage, sorts you
 
 ## Features
 
-### What's New in v1.0.0
+### What's New in v1.0.1
 
-The first release covers the whole player: scan your library, build playlists, tune the sound and follow the lyrics. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.0) for everything in this version.
+Your likes, saved lyrics and imported songs now stay when the app scans your library, and the link downloader is simpler and clearer. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.1) for everything in this version.
 
 <details>
 <summary><b>Library</b></summary>
@@ -95,7 +95,7 @@ The first release covers the whole player: scan your library, build playlists, t
 <details>
 <summary><b>Link importer</b></summary>
 
-- **Direct links:** Paste a link to an MP3, M4A, AAC, WAV, FLAC, OGG or Opus file to save it for offline listening.
+- **Direct links:** Paste a link to an MP3, M4A, AAC, WAV, FLAC, OGG or Opus file to save it for offline listening, in its original format and quality.
 - **Tags and cover art:** Read from the file when it has them.
 - **No streaming sites:** Links from YouTube, Spotify, SoundCloud and similar services are not supported.
 

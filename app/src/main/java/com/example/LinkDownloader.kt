@@ -137,18 +137,18 @@ class LinkDownloader(private val context: Context) {
 
     suspend fun downloadAudio(
         url: String, title: String, artist: String, album: String, genre: String,
-        quality: String, format: String, onProgress: (DownloadState) -> Unit
+        onProgress: (DownloadState) -> Unit
     ): DownloadState = withContext(Dispatchers.IO) {
         downloadAudioWithTask(
             taskId = "legacy", url = url, title = title, artist = artist, album = album,
-            genre = genre, quality = quality, format = format, thumbnailUrl = null,
+            genre = genre, thumbnailUrl = null,
             onProgress = { progress, statusText -> onProgress(DownloadState.Downloading(progress, statusText)) }
         )
     }
 
     suspend fun downloadAudioWithTask(
         taskId: String, url: String, title: String, artist: String, album: String,
-        genre: String, quality: String, format: String, thumbnailUrl: String?,
+        genre: String, thumbnailUrl: String?,
         onProgress: (progress: Float, statusText: String) -> Unit
     ): DownloadState = withContext(Dispatchers.IO) {
         val cleanUrl = url.trim()
@@ -185,8 +185,8 @@ class LinkDownloader(private val context: Context) {
                 if (!downloadsDir.exists()) downloadsDir.mkdirs()
 
                 val customId = System.currentTimeMillis()
-                val ext = extensionOf(cleanUrl).ifBlank {
-                    when {
+                val ext = extensionOf(cleanUrl).takeIf { it in AUDIO_EXTENSIONS }
+                    ?: when {
                         contentType?.contains("mpeg") == true -> "mp3"
                         contentType?.contains("mp4") == true || contentType?.contains("m4a") == true -> "m4a"
                         contentType?.contains("aac") == true -> "aac"
@@ -196,7 +196,6 @@ class LinkDownloader(private val context: Context) {
                         contentType?.contains("ogg") == true -> "ogg"
                         else -> "mp3"
                     }
-                }
                 val outputFile = File(downloadsDir, "dl_${customId}.$ext")
 
                 var totalBytesRead = 0L
@@ -280,7 +279,8 @@ class LinkDownloader(private val context: Context) {
             album = extracted.album.ifBlank { "Downloads" },
             duration = if (extracted.duration > 0) extracted.duration else 180000L,
             dataUri = outputFile.absolutePath, albumId = customId, isDemo = false,
-            genre = extracted.genre.ifBlank { "Downloads" }
+            genre = extracted.genre.ifBlank { "Downloads" },
+            filePath = outputFile.absolutePath
         )
     }
 
@@ -330,8 +330,6 @@ data class DownloadTask(
     val artist: String,
     val album: String,
     val genre: String,
-    val quality: String,
-    val format: String,
     val state: DownloadState,
     val progress: Float = 0f,
     val statusText: String = "Pending",

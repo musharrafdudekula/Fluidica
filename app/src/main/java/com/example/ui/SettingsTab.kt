@@ -107,6 +107,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.MusicTab
 import com.example.MusicViewModel
 import com.example.rememberLiquidFlingBehavior
@@ -305,7 +306,7 @@ fun SettingsTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Fluidica · Version 1.0",
+                        text = "Fluidica · Version ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Text(
@@ -1235,7 +1236,7 @@ fun SettingsTab(
                             SettingsGroupNavRow(
                                 icon = Icons.Outlined.Info,
                                 title = "About Fluidica",
-                                subtitle = "Version 1.0",
+                                subtitle = "Version ${BuildConfig.VERSION_NAME}",
                                 onClick = { showAboutDialog = true },
                                 modifier = Modifier.testTag("settings_about_row")
                             )

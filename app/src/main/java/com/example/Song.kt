@@ -8,6 +8,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -50,11 +51,47 @@ interface SongDao {
     @Update
     suspend fun updateSong(song: SongEntity)
 
+    // Songs found by the phone scan use MediaStore links. Imported songs are files inside the app.
+    @Query("SELECT * FROM songs WHERE isDemo = 0 AND dataUri LIKE 'content://%'")
+    suspend fun getScannedSongs(): List<SongEntity>
+
+    @Query("SELECT COUNT(*) FROM songs WHERE isDemo = 0 AND dataUri LIKE 'content://%'")
+    suspend fun countScannedSongs(): Int
+
+    @Query("DELETE FROM songs WHERE id IN (:ids)")
+    suspend fun deleteSongsByIds(ids: List<Long>)
+
+    /** Updates the scanned songs without touching imported songs, likes or saved lyrics. */
+    @Transaction
+    suspend fun syncScannedSongs(scanned: List<SongEntity>) {
+        val existing = getScannedSongs()
+        val scannedIds = scanned.mapTo(HashSet()) { it.id }
+        existing.map { it.id }.filter { it !in scannedIds }.chunked(500).forEach { deleteSongsByIds(it) }
+        insertSongs(mergeScannedSongs(existing, scanned))
+    }
+
     @Query("DELETE FROM songs WHERE isDemo = 0")
     suspend fun clearScannedSongs()
 
     @Query("DELETE FROM songs")
     suspend fun deleteAllSongs()
+}
+
+/**
+ * Carries likes and saved lyrics over from the songs already in the library to a fresh scan.
+ * A song is matched by its id, or by its file path if Android gave the file a new id.
+ */
+fun mergeScannedSongs(existing: List<SongEntity>, scanned: List<SongEntity>): List<SongEntity> {
+    val byId = existing.associateBy { it.id }
+    val byPath = existing.filter { it.filePath != null }.associateBy { it.filePath }
+    return scanned.map { song ->
+        val sameId = byId[song.id]?.takeIf { old ->
+            (old.filePath != null && old.filePath == song.filePath) ||
+                (old.title == song.title && old.artist == song.artist)
+        }
+        val old = sameId ?: song.filePath?.let { byPath[it] }
+        if (old == null) song else song.copy(isFavorite = old.isFavorite, lyrics = old.lyrics)
+    }
 }
 
 @Database(entities = [SongEntity::class], version = 3, exportSchema = false)

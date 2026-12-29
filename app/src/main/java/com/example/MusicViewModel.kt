@@ -417,8 +417,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         artist: String,
         album: String,
         genre: String,
-        quality: String,
-        format: String,
         thumbnailUrl: String? = null
     ) {
         val taskId = java.util.UUID.randomUUID().toString()
@@ -429,8 +427,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             artist = artist.ifBlank { "Web" },
             album = album.ifBlank { "Downloads" },
             genre = genre.ifBlank { "Downloads" },
-            quality = quality,
-            format = format,
             state = DownloadState.RequestingLink,
             progress = 0f,
             statusText = "Queued"
@@ -446,8 +442,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     artist = artist,
                     album = album,
                     genre = genre,
-                    quality = quality,
-                    format = format,
                     thumbnailUrl = thumbnailUrl,
                     onProgress = { progress, statusText ->
                         updateTaskProgress(taskId, DownloadState.Downloading(progress, statusText), progress, statusText)
@@ -499,7 +493,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     is DownloadState.Success -> "Completed"
                     is DownloadState.Error -> state.message
                     is DownloadState.Downloading -> state.statusText
-                    is DownloadState.RequestingLink -> "Requesting stream..."
+                    is DownloadState.RequestingLink -> "Connecting…"
                     else -> "Pending"
                 }
                 task.copy(state = state, progress = progress, statusText = statusText)
@@ -522,9 +516,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         artist: String,
         album: String,
-        genre: String,
-        quality: String,
-        format: String
+        genre: String
     ) {
         val fetchedThumbnailUrl = when (val state = _downloadState.value) {
             is DownloadState.MetadataFetched -> state.thumbnailUrl
@@ -536,8 +528,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             artist = artist,
             album = album,
             genre = genre,
-            quality = quality,
-            format = format,
             thumbnailUrl = fetchedThumbnailUrl
         )
     }
@@ -887,7 +877,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun scanFiles(isUserInitiated: Boolean = true) {
         viewModelScope.launch {
             _isScanning.value = true
-            val previousLocalCount = songs.value.count { !it.isDemo }
+            val previousLocalCount = repository.countScannedSongs()
             if (isUserInitiated) {
                 _scanMessage.value = "Scanning local storage for audio files..."
             }

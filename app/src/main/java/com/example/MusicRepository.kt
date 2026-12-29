@@ -181,13 +181,13 @@ class MusicRepository(
 
         Log.d(TAG, "Scanned ${scannedSongs.size} local audio files.")
         if (scannedSongs.isNotEmpty()) {
-            // First clear previously scanned songs to avoid duplicates
-            songDao.clearScannedSongs()
-            // Save newly scanned songs
-            songDao.insertSongs(scannedSongs)
+            // Add new songs and drop deleted ones, keeping likes, lyrics and imported songs
+            songDao.syncScannedSongs(scannedSongs)
         }
         return@withContext scannedSongs.size
     }
+
+    suspend fun countScannedSongs(): Int = songDao.countScannedSongs()
 
     suspend fun clearScannedSongs() {
         songDao.clearScannedSongs()
