@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
 /**
@@ -302,7 +303,14 @@ class LinkDownloader(private val context: Context) {
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { if (it.isNotBlank()) album = it }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.let { if (it.isNotBlank()) genre = it }
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.let { duration = it.toLongOrNull() ?: -1L }
-            embeddedArt = retriever.embeddedPicture
+            if (duration > 0 && hasLikelyEmbeddedPicture(filePath)) {
+                embeddedArt = try {
+                    retriever.embeddedPicture
+                } catch (e: Exception) {
+                    Log.w(TAG, "Ignoring unreadable embedded artwork in $filePath", e)
+                    null
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read metadata from $filePath (likely not audio)", e)
             return null
@@ -312,7 +320,196 @@ class LinkDownloader(private val context: Context) {
         if (duration <= 0) return null
         return ExtractedMetadata(title, artist, album, genre, duration, embeddedArt)
     }
+
+    /**
+     * Checks container metadata headers for embedded artwork markers before calling
+     * MediaMetadataRetriever.getEmbeddedPicture(), which logs a JNI error on Android
+     * whenever an audio file has no cover art.
+     */
+    internal fun hasLikelyEmbeddedPicture(filePath: String): Boolean {
+        return try {
+            RandomAccessFile(filePath, "r").use { raf ->
+                val fileLength = raf.length()
+                if (fileLength < 12L) return false
+                val head = ByteArray(12)
+                if (raf.read(head) != 12) return false
+
+                when {
+                    // MP3 with ID3v2 header
+                    head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte() ->
+                        id3v2HasPictureFrame(raf, head, fileLength)
+
+                    // FLAC metadata blocks
+                    head[0] == 'f'.code.toByte() && head[1] == 'L'.code.toByte() &&
+                        head[2] == 'a'.code.toByte() && head[3] == 'C'.code.toByte() ->
+                        flacHasPictureBlock(raf, fileLength)
+
+                    // MP4 / M4A container
+                    head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
+                        head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte() ->
+                        mp4HasCoverAtom(raf, 0L, fileLength, depth = 0)
+
+                    // OGG / Opus container
+                    head[0] == 'O'.code.toByte() && head[1] == 'g'.code.toByte() &&
+                        head[2] == 'g'.code.toByte() && head[3] == 'S'.code.toByte() -> {
+                        val scanLen = fileLength.coerceAtMost(131_072L).toInt()
+                        val buf = ByteArray(scanLen)
+                        raf.seek(0L)
+                        val read = raf.read(buf)
+                        read > 0 && containsAscii(buf, read, "METADATA_BLOCK_PICTURE")
+                    }
+
+                    else -> false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun id3v2HasPictureFrame(raf: RandomAccessFile, head: ByteArray, fileLength: Long): Boolean {
+        val majorVersion = head[3].toInt() and 0xFF
+        val flags = head[5].toInt() and 0xFF
+        val tagSize = readSynchsafeInt(head, 6)
+        if (tagSize <= 0) return false
+        val tagEnd = (10L + tagSize).coerceAtMost(fileLength)
+
+        // If whole-tag unsynchronization is set, frame sizes may not match raw offsets; only probe large tags.
+        if ((flags and 0x80) != 0) return tagSize > 4096
+
+        var pos = 10L
+        return when (majorVersion) {
+            3, 4 -> {
+                if ((flags and 0x40) != 0) {
+                    if (pos + 4 > tagEnd) return false
+                    val ext = ByteArray(4)
+                    raf.seek(pos)
+                    if (raf.read(ext) != 4) return false
+                    val extSize = if (majorVersion == 4) {
+                        readSynchsafeInt(ext, 0).toLong()
+                    } else {
+                        readUInt32BE(ext, 0) + 4L
+                    }
+                    if (extSize <= 0L) return false
+                    pos += extSize
+                }
+                val frameHeader = ByteArray(10)
+                while (pos + 10 <= tagEnd) {
+                    raf.seek(pos)
+                    if (raf.read(frameHeader) != 10) return false
+                    if (frameHeader[0] == 0.toByte()) return false
+                    val id = String(frameHeader, 0, 4, Charsets.ISO_8859_1)
+                    if (id == "APIC") return true
+                    val frameSize = if (majorVersion == 4) {
+                        readSynchsafeInt(frameHeader, 4).toLong()
+                    } else {
+                        readUInt32BE(frameHeader, 4)
+                    }
+                    if (frameSize < 0L || pos + 10L + frameSize > tagEnd) return false
+                    pos += 10L + frameSize
+                }
+                false
+            }
+            2 -> {
+                val frameHeader = ByteArray(6)
+                while (pos + 6 <= tagEnd) {
+                    raf.seek(pos)
+                    if (raf.read(frameHeader) != 6) return false
+                    if (frameHeader[0] == 0.toByte()) return false
+                    val id = String(frameHeader, 0, 3, Charsets.ISO_8859_1)
+                    if (id == "PIC") return true
+                    val frameSize = readUInt24BE(frameHeader, 3).toLong()
+                    if (frameSize < 0L || pos + 6L + frameSize > tagEnd) return false
+                    pos += 6L + frameSize
+                }
+                false
+            }
+            else -> false
+        }
+    }
+
+    private fun flacHasPictureBlock(raf: RandomAccessFile, fileLength: Long): Boolean {
+        var pos = 4L
+        val blockHeader = ByteArray(4)
+        while (pos + 4 <= fileLength) {
+            raf.seek(pos)
+            if (raf.read(blockHeader) != 4) return false
+            val isLast = (blockHeader[0].toInt() and 0x80) != 0
+            val blockType = blockHeader[0].toInt() and 0x7F
+            if (blockType == 6) return true
+            val blockLength = readUInt24BE(blockHeader, 1).toLong()
+            if (isLast || blockLength < 0L || pos + 4L + blockLength > fileLength) return false
+            pos += 4L + blockLength
+        }
+        return false
+    }
+
+    private fun mp4HasCoverAtom(raf: RandomAccessFile, start: Long, end: Long, depth: Int): Boolean {
+        val path = MP4_COVER_PATH
+        if (depth >= path.size) return true
+        val target = path[depth]
+        var pos = start
+        val header = ByteArray(8)
+        while (pos + 8 <= end) {
+            raf.seek(pos)
+            if (raf.read(header) != 8) return false
+            var boxSize = readUInt32BE(header, 0)
+            val boxType = String(header, 4, 4, Charsets.ISO_8859_1)
+            val headerSize = if (boxSize == 1L) {
+                if (pos + 16 > end) return false
+                boxSize = raf.readLong()
+                16L
+            } else {
+                8L
+            }
+            if (boxSize == 0L) boxSize = end - pos
+            if (boxSize < headerSize || pos + boxSize > end) return false
+            if (boxType == target) {
+                val payloadOffset = if (boxType == "meta") headerSize + 4L else headerSize
+                if (pos + payloadOffset > pos + boxSize) return false
+                if (depth == path.lastIndex) return true
+                if (mp4HasCoverAtom(raf, pos + payloadOffset, pos + boxSize, depth + 1)) return true
+            }
+            pos += boxSize
+        }
+        return false
+    }
+
+    private fun readSynchsafeInt(bytes: ByteArray, offset: Int): Int {
+        return ((bytes[offset].toInt() and 0x7F) shl 21) or
+            ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
+            ((bytes[offset + 2].toInt() and 0x7F) shl 7) or
+            (bytes[offset + 3].toInt() and 0x7F)
+    }
+
+    private fun readUInt24BE(bytes: ByteArray, offset: Int): Int {
+        return ((bytes[offset].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            (bytes[offset + 2].toInt() and 0xFF)
+    }
+
+    private fun readUInt32BE(bytes: ByteArray, offset: Int): Long {
+        return ((bytes[offset].toLong() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
+            (bytes[offset + 3].toLong() and 0xFF)
+    }
+
+    private fun containsAscii(haystack: ByteArray, length: Int, needle: String): Boolean {
+        val target = needle.toByteArray(Charsets.ISO_8859_1)
+        if (target.isEmpty() || length < target.size) return false
+        val limit = length - target.size
+        outer@ for (i in 0..limit) {
+            for (j in target.indices) {
+                if (haystack[i + j] != target[j]) continue@outer
+            }
+            return true
+        }
+        return false
+    }
 }
+
+private val MP4_COVER_PATH = listOf("moov", "udta", "meta", "ilst", "covr")
 
 data class ExtractedMetadata(
     val title: String,
