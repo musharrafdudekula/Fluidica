@@ -44,9 +44,9 @@ Fluidica plays the music already on your phone. It scans your storage, sorts you
 
 ## Features
 
-### What's New in v1.0.1
+### What's New in v1.0.2
 
-Your likes, saved lyrics and imported songs now stay when the app scans your library, and the link downloader is simpler and clearer. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.1) for everything in this version.
+Songs with missing or damaged cover art now import from links without problems. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.2) for everything in this version.
 
 <details>
 <summary><b>Library</b></summary>
