@@ -70,8 +70,6 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -125,6 +123,7 @@ import com.example.LyricsState
 import com.example.MusicViewModel
 import com.example.PlaybackState
 import com.example.RepeatMode as PlayerRepeatMode
+import com.example.SleepTimer
 import com.example.SongEntity
 import com.example.fluidicaPlaceholderPalette
 import com.example.ui.theme.FluidicaFullShape
@@ -397,7 +396,7 @@ private fun NowPlayingPortraitContent(
     val duration by viewModel.duration.collectAsStateWithLifecycle()
     val isShuffleEnabled by viewModel.isShuffleEnabled.collectAsStateWithLifecycle()
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
-    val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val amplitude by viewModel.audioAmplitude.collectAsStateWithLifecycle()
     val playbackSource by viewModel.playbackSource.collectAsStateWithLifecycle()
 
@@ -814,18 +813,16 @@ private fun NowPlayingPortraitContent(
                         Icon(
                             imageVector = Icons.Outlined.Bedtime,
                             contentDescription = "Sleep Timer",
-                            tint = if (sleepTimerRemaining != null) {
+                            tint = if (sleepTimer != null) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onBackground.copy(alpha = 0.76f)
                             },
                             modifier = Modifier.size(22.dp)
                         )
-                        if (sleepTimerRemaining != null) {
-                            val mins = sleepTimerRemaining!! / 60
-                            val secs = sleepTimerRemaining!! % 60
+                        sleepTimer?.let { timer ->
                             Text(
-                                text = String.format(Locale.getDefault(), "%d:%02d", mins, secs),
+                                text = timer.shortLabel(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
@@ -836,26 +833,11 @@ private fun NowPlayingPortraitContent(
                     }
                 }
 
-                DropdownMenu(
+                SleepTimerMenu(
                     expanded = showSleepTimerMenu,
-                    onDismissRequest = { showSleepTimerMenu = false }
-                ) {
-                    listOf(
-                        0 to "Turn Off",
-                        5 to "5 minutes",
-                        15 to "15 minutes",
-                        30 to "30 minutes",
-                        60 to "60 minutes"
-                    ).forEach { (mins, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                viewModel.setSleepTimer(mins)
-                                showSleepTimerMenu = false
-                            }
-                        )
-                    }
-                }
+                    onDismiss = { showSleepTimerMenu = false },
+                    onSelect = { viewModel.setSleepTimer(it) }
+                )
             }
 
             IconButton(
@@ -998,7 +980,7 @@ private fun NowPlayingLandscapeContent(
     val duration by viewModel.duration.collectAsStateWithLifecycle()
     val isShuffleEnabled by viewModel.isShuffleEnabled.collectAsStateWithLifecycle()
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
-    val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val amplitude by viewModel.audioAmplitude.collectAsStateWithLifecycle()
 
@@ -1125,8 +1107,8 @@ private fun NowPlayingLandscapeContent(
                             }
 
                             SleepTimerPill(
-                                sleepTimerRemaining = sleepTimerRemaining,
-                                onSelectMinutes = { viewModel.setSleepTimer(it) }
+                                sleepTimer = sleepTimer,
+                                onSelect = { viewModel.setSleepTimer(it) }
                             )
                         }
                     }
@@ -1814,8 +1796,8 @@ private fun WindowedQueuePanel(
 
 @Composable
 private fun SleepTimerPill(
-    sleepTimerRemaining: Long?,
-    onSelectMinutes: (Int) -> Unit
+    sleepTimer: SleepTimer?,
+    onSelect: (SleepTimer?) -> Unit
 ) {
     var showTimerMenu by remember { mutableStateOf(false) }
 
@@ -1825,7 +1807,7 @@ private fun SleepTimerPill(
                 .sizeIn(minHeight = 40.dp)
                 .clip(FluidicaFullShape)
                 .background(
-                    if (sleepTimerRemaining != null) {
+                    if (sleepTimer != null) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.secondary
@@ -1840,44 +1822,23 @@ private fun SleepTimerPill(
             Icon(
                 imageVector = Icons.Default.Timer,
                 contentDescription = "Sleep Timer",
-                tint = if (sleepTimerRemaining != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (sleepTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
             )
             Text(
-                text = if (sleepTimerRemaining != null) {
-                    val minutes = sleepTimerRemaining / 60
-                    val seconds = sleepTimerRemaining % 60
-                    String.format(Locale.getDefault(), "Sleep %02d:%02d", minutes, seconds)
-                } else {
-                    "Sleep Timer"
-                },
+                text = sleepTimer?.label() ?: "Sleep Timer",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    color = if (sleepTimerRemaining != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (sleepTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
         }
 
-        DropdownMenu(
+        SleepTimerMenu(
             expanded = showTimerMenu,
-            onDismissRequest = { showTimerMenu = false }
-        ) {
-            listOf(
-                0 to "Turn Off",
-                5 to "5 minutes",
-                15 to "15 minutes",
-                30 to "30 minutes",
-                60 to "60 minutes"
-            ).forEach { (mins, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        onSelectMinutes(mins)
-                        showTimerMenu = false
-                    }
-                )
-            }
-        }
+            onDismiss = { showTimerMenu = false },
+            onSelect = onSelect
+        )
     }
 }
 

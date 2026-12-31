@@ -2,12 +2,14 @@ package com.example
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import com.example.ui.ArtistDetailScreen
@@ -23,6 +25,8 @@ import com.example.ui.HomeTab
 import com.example.ui.IdleMiniPlayer
 import com.example.ui.LibraryTab
 import com.example.ui.NotificationsScreen
+import com.example.ui.OnboardingScreen
+import com.example.ui.WhatsNewDialog
 import com.example.ui.NowPlayingScreen
 import com.example.ui.SearchTab
 import com.example.ui.theme.FluidicaRadius
@@ -139,8 +143,6 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -210,6 +212,8 @@ import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.SettingsTab
+import com.example.ui.SleepTimerMenu
+import com.example.ui.label
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -245,6 +249,12 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MusicViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        // The Phone permission can be allowed or removed while the app is in the background
+        viewModel.watchForCalls()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -259,6 +269,15 @@ class MainActivity : ComponentActivity() {
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val finalDarkMode = if (followSystemTheme) systemDark else isDarkMode
 
+            // The clock and battery icons follow the app's theme, which can differ from the phone's
+            LaunchedEffect(finalDarkMode) {
+                val clear = android.graphics.Color.TRANSPARENT
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(clear, clear) { finalDarkMode },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_BAR, DARK_BAR) { finalDarkMode }
+                )
+            }
+
             MyApplicationTheme(
                 themePreset = themePreset,
                 customPrimary = androidx.compose.ui.graphics.Color(customPrimary),
@@ -270,12 +289,31 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     contentWindowInsets = WindowInsets(0, 0, 0, 0)
                 ) { innerPadding ->
-                    MusicAppScreen(viewModel = viewModel, modifier = Modifier.padding(innerPadding))
+                    val welcomeScreen by viewModel.welcomeScreen.collectAsStateWithLifecycle()
+                    // The app starts after the first tour, so Android's permission pop-up doesn't cover it
+                    if (welcomeScreen != WelcomeScreen.FIRST_RUN) {
+                        MusicAppScreen(viewModel = viewModel, modifier = Modifier.padding(innerPadding))
+                    }
+                    when (welcomeScreen) {
+                        WelcomeScreen.FIRST_RUN, WelcomeScreen.TOUR -> OnboardingScreen(
+                            isReplay = welcomeScreen == WelcomeScreen.TOUR,
+                            onFinish = { viewModel.closeWelcomeScreen() }
+                        )
+                        WelcomeScreen.WHATS_NEW -> WhatsNewDialog(
+                            notes = viewModel.releaseNotesToShow,
+                            onDismiss = { viewModel.closeWelcomeScreen() }
+                        )
+                        WelcomeScreen.NONE -> {}
+                    }
                 }
             }
         }
     }
 }
+
+// Android's own colours behind the three navigation buttons, on phones that don't use gestures
+private const val LIGHT_BAR = 0xE6FFFFFF.toInt()
+private const val DARK_BAR = 0x801B1B1B.toInt()
 
 @Composable
 fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
@@ -450,6 +488,58 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
         viewModel.loadLastPlayedTrack()
     }
 
+    // True after one refusal. False before the first ask, and again once Android blocks its pop-up
+    fun canExplainPhonePermission() =
+        (context as? ComponentActivity)?.shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) == true
+
+    // Pausing for a silent or vibrating phone needs the Phone permission, so explain it first
+    var showPhonePermissionDialog by remember { mutableStateOf(false) }
+    var openAppSettingsIfBlocked by remember { mutableStateOf(false) }
+    val phonePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        // After two refusals Android no longer shows its pop-up, so only the phone's settings can allow it
+        if (!granted && openAppSettingsIfBlocked && !canExplainPhonePermission()) {
+            context.startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+            )
+        } else if (!granted) {
+            Toast.makeText(context, "Fluidica needs the Phone permission to pause for silent calls.", Toast.LENGTH_LONG).show()
+        }
+        openAppSettingsIfBlocked = false
+    }
+    LaunchedEffect(playbackState is PlaybackState.Playing) {
+        if (playbackState is PlaybackState.Playing && viewModel.shouldExplainPhonePermission()) {
+            showPhonePermissionDialog = true
+        }
+    }
+    if (showPhonePermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhonePermissionDialog = false },
+            title = { Text("Pause when your phone rings?") },
+            text = {
+                Text(
+                    "Android will ask to let Fluidica \"make and manage phone calls\". " +
+                        "Fluidica only checks whether your phone is ringing. It never makes calls or sees numbers."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPhonePermissionDialog = false
+                        phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                    }
+                ) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPhonePermissionDialog = false }) { Text("Not now") }
+            }
+        )
+    }
+
     CompositionLocalProvider(LocalContext provides context) {
         LiquidGlassBackground {
             Box(
@@ -531,6 +621,10 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                                     SettingsTab(
                                         viewModel = viewModel,
                                         onScanClick = { requestPermissionAndScan() },
+                                        onRequestPhonePermission = {
+                                            openAppSettingsIfBlocked = !canExplainPhonePermission()
+                                            phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                        },
                                         modifier = Modifier.nestedScroll(nestedScrollConnection)
                                     )
                                 }
@@ -551,48 +645,57 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                         }
                     }
 
-                    // 2. Persistent Mini-Player directly above the 3-tab Bottom Navigation
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    // Settings is a page of its own, so the player and the tabs slide away there
+                    AnimatedVisibility(
+                        visible = activeContentTab != MusicTab.SETTINGS,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
                     ) {
-                        if (activeSong != null) {
-                            MiniGlassPlayer(
-                                song = activeSong,
-                                isPlaying = playbackState is PlaybackState.Playing,
-                                positionMs = currentPosition,
-                                durationMs = duration,
-                                onPlayPauseToggle = { viewModel.togglePlayPause() },
-                                onSkipNext = { viewModel.playNext() },
-                                onSkipPrevious = { viewModel.playPrevious() },
-                                onShuffleToggle = { viewModel.toggleShuffle() },
-                                isShuffleEnabled = isShuffleEnabled,
-                                onFavoriteToggle = { viewModel.toggleFavorite(activeSong.id) },
-                                onClick = { viewModel.selectTab(MusicTab.NOW_PLAYING) },
+                        Column {
+                            // 2. Persistent Mini-Player directly above the 3-tab Bottom Navigation
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("mini_player_card")
-                            )
-                        } else {
-                            IdleMiniPlayer(
-                                hasSongs = sortedAllSongs.isNotEmpty(),
-                                onPlayFirstClick = {
-                                    sortedAllSongs.firstOrNull()?.let { firstSong ->
-                                        viewModel.playSong(firstSong, sortedAllSongs, "PLAYING FROM LIBRARY")
-                                    }
-                                },
-                                onExpandClick = { viewModel.selectTab(MusicTab.NOW_PLAYING) },
-                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                if (activeSong != null) {
+                                    MiniGlassPlayer(
+                                        song = activeSong,
+                                        isPlaying = playbackState is PlaybackState.Playing,
+                                        positionMs = currentPosition,
+                                        durationMs = duration,
+                                        onPlayPauseToggle = { viewModel.togglePlayPause() },
+                                        onSkipNext = { viewModel.playNext() },
+                                        onSkipPrevious = { viewModel.playPrevious() },
+                                        onShuffleToggle = { viewModel.toggleShuffle() },
+                                        isShuffleEnabled = isShuffleEnabled,
+                                        onFavoriteToggle = { viewModel.toggleFavorite(activeSong.id) },
+                                        onClick = { viewModel.selectTab(MusicTab.NOW_PLAYING) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("mini_player_card")
+                                    )
+                                } else {
+                                    IdleMiniPlayer(
+                                        hasSongs = sortedAllSongs.isNotEmpty(),
+                                        onPlayFirstClick = {
+                                            sortedAllSongs.firstOrNull()?.let { firstSong ->
+                                                viewModel.playSong(firstSong, sortedAllSongs, "PLAYING FROM LIBRARY")
+                                            }
+                                        },
+                                        onExpandClick = { viewModel.selectTab(MusicTab.NOW_PLAYING) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            // 3. Three-tab Bottom Navigation (Home, Search, Library)
+                            FluidicaBottomNavBar(
+                                selectedTab = if (activeContentTab == MusicTab.SETTINGS) previousTab else activeContentTab,
+                                onTabSelected = { viewModel.selectTab(it) }
                             )
                         }
                     }
-
-                    // 3. Three-tab Bottom Navigation (Home, Search, Library)
-                    FluidicaBottomNavBar(
-                        selectedTab = if (activeContentTab == MusicTab.SETTINGS) previousTab else activeContentTab,
-                        onTabSelected = { viewModel.selectTab(it) }
-                    )
                 }
 
                 // 4. Immersive Full Screen Player Overlay (covering 100% of the screen)
@@ -2007,7 +2110,7 @@ fun PlayerQueueBottomSheet(
     val isDark = isSystemInDarkTheme()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val currentIndex by viewModel.currentIndex.collectAsStateWithLifecycle()
-    val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val isShuffleEnabled by viewModel.isShuffleEnabled.collectAsStateWithLifecycle()
     val allSongs by viewModel.songs.collectAsStateWithLifecycle()
 
@@ -2253,8 +2356,8 @@ fun PlayerQueueBottomSheet(
                         Button(
                             onClick = { showTimerSubMenu = !showTimerSubMenu },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (sleepTimerRemaining != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                contentColor = if (sleepTimerRemaining != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                containerColor = if (sleepTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                contentColor = if (sleepTimer != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                             ),
                             shape = RoundedCornerShape(FluidicaRadius.Base),
                             modifier = Modifier.weight(1f),
@@ -2268,34 +2371,18 @@ fun PlayerQueueBottomSheet(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (sleepTimerRemaining != null) {
-                                        val minutes = sleepTimerRemaining!! / 60
-                                        String.format("%02dm left", minutes)
-                                    } else {
-                                        "Sleep Timer"
-                                    },
+                                    text = sleepTimer?.label() ?: "Sleep Timer",
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
 
-                        if (showTimerSubMenu) {
-                            DropdownMenu(
-                                expanded = showTimerSubMenu,
-                                onDismissRequest = { showTimerSubMenu = false },
-                                modifier = Modifier.background(FluidicaTheme.colors.surface)
-                            ) {
-                                listOf(0, 5, 15, 30, 60).forEach { mins ->
-                                    DropdownMenuItem(
-                                        text = { Text(if (mins == 0) "Off" else "$mins minutes") },
-                                        onClick = {
-                                            viewModel.setSleepTimer(mins)
-                                            showTimerSubMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        SleepTimerMenu(
+                            expanded = showTimerSubMenu,
+                            onDismiss = { showTimerSubMenu = false },
+                            onSelect = { viewModel.setSleepTimer(it) },
+                            modifier = Modifier.background(FluidicaTheme.colors.surface)
+                        )
                     }
                 }
             }

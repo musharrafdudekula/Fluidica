@@ -44,9 +44,9 @@ Fluidica plays the music already on your phone. It scans your storage, sorts you
 
 ## Features
 
-### What's New in v1.0.2
+### What's New in v1.0.3
 
-Songs with missing or damaged cover art now import from links without problems. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.2) for everything in this version.
+Fluidica now pauses when your phone rings, works with headset buttons and Android's media controls, and blends songs properly with crossfade. New installs start with a short app tour, the sleep timer can stop at the end of a track or queue, and you can send feature requests from Settings. This version installs as a new app, so read the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.3) before you update.
 
 <details>
 <summary><b>Library</b></summary>
@@ -66,8 +66,11 @@ Songs with missing or damaged cover art now import from links without problems. 
 - **Synced lyrics:** Fetch lyrics from LRCLIB and tap a line to jump to it.
 - **Queue:** Play next, add to queue, reorder and remove songs.
 - **Mini player:** Stays at the bottom of every tab. Swipe it to skip.
-- **Notification controls:** Play, pause, skip and like from the notification.
-- **Headphones:** Music pauses when you unplug them.
+- **System controls:** Play, pause, skip, seek and like from the notification or lock screen.
+- **Headphones:** Headset buttons work, and music pauses when you unplug them.
+- **App tour:** Five short slides on first launch, and a What's new pop-up after updates.
+- **Feature requests:** Send your ideas to the developer from Settings.
+- **Calls:** Music pauses when your phone rings, even on silent, and carries on after the call.
 
 </details>
 
@@ -77,9 +80,9 @@ Songs with missing or damaged cover art now import from links without problems. 
 - **Equalizer:** Five bands, eight presets and your own saved presets.
 - **Tone control:** Quick bass, mid and treble sliders.
 - **Crossfade:** Blend songs together over 2 to 10 seconds.
-- **Volume normalization:** Lifts quieter tracks.
+- **Volume normalization:** Adds a small 3 dB boost to every song.
 - **Weighted shuffle:** Favours songs you play often and songs in the same genre.
-- **Sleep timer:** Stops the music after up to 90 minutes.
+- **Sleep timer:** Stops the music after up to 90 minutes, or at the end of the track or queue.
 
 </details>
 
@@ -168,9 +171,11 @@ No API keys are needed.
 |---|---|
 | Music and audio (storage on Android 12 and older) | To find the songs on your phone |
 | Notifications | To show the playback controls |
+| Phone (optional) | To pause when your phone rings. Fluidica only sees that a call is coming in, not who is calling |
 | [LRCLIB](https://lrclib.net) | Lyrics. Receives the song title and artist when you tap Fetch |
 | [Deezer API](https://developers.deezer.com) | Artist photos. Receives the artist name |
 | [SoundHelix](https://www.soundhelix.com) | Streams the three demo tracks |
+| [Google Apps Script](https://developers.google.com/apps-script) | Feature requests. Receives your idea, app version, Android version and phone model when you tap Send request |
 
 ## Tech Stack
 

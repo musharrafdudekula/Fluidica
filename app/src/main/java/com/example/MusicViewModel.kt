@@ -5,6 +5,7 @@ import android.os.Vibrator
 import android.os.VibrationEffect
 import android.os.Build
 import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -17,7 +18,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class AppNotification(
     val id: String = java.util.UUID.randomUUID().toString(),
@@ -121,6 +127,51 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         AudioPlayerManager(application)
     }
 
+    private val welcomeStore = WelcomeStore(application)
+    private val _welcomeScreen = MutableStateFlow(
+        WelcomeStore.screenAtLaunch(welcomeStore.lastSeenVersion, BuildConfig.VERSION_CODE)
+    )
+    val welcomeScreen: StateFlow<WelcomeScreen> = _welcomeScreen.asStateFlow()
+
+    /** Only the changes the user has not seen yet, or everything when opened from Settings. */
+    var releaseNotesToShow: List<ReleaseNote> = ReleaseNotes.since(welcomeStore.lastSeenVersion)
+        private set
+
+    fun showTour() {
+        _welcomeScreen.value = WelcomeScreen.TOUR
+    }
+
+    fun showWhatsNew() {
+        releaseNotesToShow = ReleaseNotes.all
+        _welcomeScreen.value = WelcomeScreen.WHATS_NEW
+    }
+
+    fun closeWelcomeScreen() {
+        welcomeStore.markSeen(BuildConfig.VERSION_CODE)
+        _welcomeScreen.value = WelcomeScreen.NONE
+    }
+
+    // Used by the headset, lock screen and notification
+    private val playbackControls = object : PlaybackControls {
+        override fun play() = audioPlayerManager.playOrResume()
+        override fun pause() = audioPlayerManager.pause()
+        override fun next() = audioPlayerManager.playNext()
+        override fun previous() = audioPlayerManager.playPrevious()
+        override fun seekTo(positionMs: Long) = this@MusicViewModel.seekTo(positionMs)
+        override fun toggleFavorite() {
+            val songId = when (val state = playbackState.value) {
+                is PlaybackState.Playing -> state.song.id
+                is PlaybackState.Paused -> state.song.id
+                else -> return
+            }
+            this@MusicViewModel.toggleFavorite(songId)
+        }
+    }
+
+    private val playbackSession: PlaybackSession by lazy {
+        PlaybackSession(application, playbackControls)
+    }
+
     // State flows from audio player
     val playbackState: StateFlow<PlaybackState> = audioPlayerManager.playbackState
     val currentPosition: StateFlow<Long> = audioPlayerManager.currentPosition
@@ -130,7 +181,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val isShuffleEnabled: StateFlow<Boolean> = audioPlayerManager.isShuffleEnabled
     val isSmartShuffleEnabled: StateFlow<Boolean> = audioPlayerManager.isSmartShuffleEnabled
     val repeatMode: StateFlow<RepeatMode> = audioPlayerManager.repeatMode
-    val sleepTimerRemaining: StateFlow<Long?> = audioPlayerManager.sleepTimerRemaining
+    val sleepTimer: StateFlow<SleepTimer?> = audioPlayerManager.sleepTimer
 
     val equalizerEnabled: StateFlow<Boolean> = audioPlayerManager.equalizerEnabled
     val equalizerPreset: StateFlow<String> = audioPlayerManager.equalizerPreset
@@ -613,61 +664,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadCustomPlaylists()
         loadCustomPresets()
-        // Set up the listener for the media notification controls
-        MusicService.listener = object : MusicService.MusicServiceListener {
-            override fun onPlayPause() {
-                togglePlayPause()
-            }
-            override fun onNext() {
-                playNext()
-            }
-            override fun onPrev() {
-                playPrevious()
-            }
-            override fun onFavoriteToggle() {
-                val state = playbackState.value
-                val activeSong = when (state) {
-                    is PlaybackState.Playing -> state.song
-                    is PlaybackState.Paused -> state.song
-                    else -> null
-                }
-                activeSong?.let {
-                    toggleFavorite(it.id)
-                }
-            }
-        }
-
-        // Observe playbackState to start/update/stop the foreground MusicService
-        viewModelScope.launch {
-            playbackState.collect { state ->
-                when (state) {
-                    is PlaybackState.Playing -> {
-                        MusicService.updateNotification(
-                            application,
-                            songTitle = state.song.title,
-                            songArtist = state.song.artist,
-                            isPlaying = true,
-                            albumId = state.song.albumId,
-                            isFavorite = state.song.isFavorite
-                        )
-                    }
-                    is PlaybackState.Paused -> {
-                        MusicService.updateNotification(
-                            application,
-                            songTitle = state.song.title,
-                            songArtist = state.song.artist,
-                            isPlaying = false,
-                            albumId = state.song.albumId,
-                            isFavorite = state.song.isFavorite
-                        )
-                    }
-                    is PlaybackState.Idle, is PlaybackState.Error -> {
-                        MusicService.stopService(application)
-                    }
-                    else -> {}
-                }
-            }
-        }
+        MusicService.controls = playbackControls
+        MusicService.sessionToken = playbackSession.token
+        viewModelScope.launch { publishPlayback() }
 
         // Initialize the built-in demo songs so the app is immediately usable
         viewModelScope.launch {
@@ -703,6 +702,44 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     else -> {
                         _lyricsState.value = LyricsState.Idle
                     }
+                }
+            }
+        }
+    }
+
+    /** Keeps the lock screen, headset and notification in step with the player. */
+    private suspend fun publishPlayback() {
+        var hasPlayed = false
+        combine(
+            playbackState,
+            duration,
+            repository.allSongsFlow.onStart { emit(emptyList()) }
+        ) { state, durationMs, allSongs ->
+            val playing = state is PlaybackState.Playing
+            val active = when (state) {
+                is PlaybackState.Playing -> state.song
+                is PlaybackState.Paused -> state.song
+                else -> null
+            }
+            // The library copy has the latest title and favorite
+            val song = active?.let { playingSong -> allSongs.firstOrNull { it.id == playingSong.id } ?: playingSong }
+            val nowPlaying = song?.let {
+                NowPlaying(it.id, it.title, it.artist, it.album, it.albumId, durationMs, playing, it.isFavorite)
+            }
+            Pair(state is PlaybackState.Loading, nowPlaying)
+        }.distinctUntilChanged().collectLatest { (isLoading, nowPlaying) ->
+            when {
+                isLoading -> {}
+                nowPlaying == null -> {
+                    playbackSession.stop()
+                    MusicService.stop(getApplication())
+                }
+                else -> {
+                    val artwork = withContext(Dispatchers.IO) { AlbumArtLoader.load(getApplication(), nowPlaying.albumId) }
+                    playbackSession.update(nowPlaying, artwork, currentPosition.value)
+                    // The song restored at launch gets no notification until it is played
+                    hasPlayed = hasPlayed || nowPlaying.isPlaying
+                    if (hasPlayed) MusicService.show(getApplication(), nowPlaying, artwork)
                 }
             }
         }
@@ -955,6 +992,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun seekTo(positionMs: Long) {
         audioPlayerManager.seekTo(positionMs)
+        playbackSession.updatePosition(currentPosition.value)
     }
 
     fun toggleShuffle() {
@@ -971,8 +1009,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         audioPlayerManager.toggleRepeatMode()
     }
 
-    fun setSleepTimer(minutes: Int) {
-        audioPlayerManager.setSleepTimer(minutes)
+    val hasPhonePermission: StateFlow<Boolean> = audioPlayerManager.hasPhonePermission
+
+    fun watchForCalls() {
+        audioPlayerManager.watchForCalls()
+    }
+
+    /** True once, so the Phone permission is explained the first time music plays. */
+    fun shouldExplainPhonePermission(): Boolean {
+        if (hasPhonePermission.value || prefs.getBoolean("phone_permission_explained", false)) return false
+        prefs.edit().putBoolean("phone_permission_explained", true).apply()
+        return true
+    }
+
+    /** Finishes and says how it went, even if the form is closed meanwhile. */
+    fun sendFeatureRequest(idea: String, onResult: (FeatureRequests.Result) -> Unit) {
+        viewModelScope.launch {
+            val result = FeatureRequests.send(idea)
+            val message = when (result) {
+                FeatureRequests.Result.SENT -> "Request sent. Thank you!"
+                FeatureRequests.Result.TOO_MANY -> "Too many requests today. Please try again tomorrow."
+                FeatureRequests.Result.FAILED -> "Couldn't send your request. Check your internet and try again."
+            }
+            Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+            onResult(result)
+        }
+    }
+
+    fun setSleepTimer(timer: SleepTimer?) {
+        audioPlayerManager.setSleepTimer(timer)
     }
 
     fun addToQueue(song: SongEntity) {
@@ -1007,15 +1072,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val refreshed = repository.getSongById(songId)
                 if (refreshed != null) {
                     loadLyrics(refreshed)
-                    // Update notification to instantly match the updated favorite state
-                    MusicService.updateNotification(
-                        getApplication(),
-                        songTitle = refreshed.title,
-                        songArtist = refreshed.artist,
-                        isPlaying = state is PlaybackState.Playing,
-                        albumId = refreshed.albumId,
-                        isFavorite = refreshed.isFavorite
-                    )
                 }
             }
         }
@@ -1024,23 +1080,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSong(song: SongEntity) {
         viewModelScope.launch {
             repository.updateSong(song)
-            // If active song is updated, update the active notification to reflect details instantly
-            val state = playbackState.value
-            val activeSong = when (state) {
-                is PlaybackState.Playing -> state.song
-                is PlaybackState.Paused -> state.song
-                else -> null
-            }
-            if (activeSong != null && activeSong.id == song.id) {
-                MusicService.updateNotification(
-                    getApplication(),
-                    songTitle = song.title,
-                    songArtist = song.artist,
-                    isPlaying = state is PlaybackState.Playing,
-                    albumId = song.albumId,
-                    isFavorite = song.isFavorite
-                )
-            }
         }
     }
 
@@ -1107,6 +1146,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        MusicService.stop(getApplication())
+        MusicService.controls = null
+        MusicService.sessionToken = null
+        playbackSession.release()
         audioPlayerManager.release()
     }
 }

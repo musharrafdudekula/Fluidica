@@ -23,11 +23,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +47,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -55,12 +57,14 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -71,7 +75,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -130,6 +133,7 @@ import kotlin.math.roundToInt
 fun SettingsTab(
     viewModel: MusicViewModel,
     onScanClick: () -> Unit = { viewModel.scanFiles() },
+    onRequestPhonePermission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val themePreset by viewModel.themePreset.collectAsStateWithLifecycle()
@@ -148,9 +152,9 @@ fun SettingsTab(
     val isFade by viewModel.isFadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsStateWithLifecycle()
     val isSmartShuffleEnabled by viewModel.isSmartShuffleEnabled.collectAsStateWithLifecycle()
+    val hasPhonePermission by viewModel.hasPhonePermission.collectAsStateWithLifecycle()
     val isNormalizationEnabled by viewModel.volumeNormalizationEnabled.collectAsStateWithLifecycle()
     val isDynamicThemeEnabled by viewModel.dynamicThemeEnabled.collectAsStateWithLifecycle()
-    val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsStateWithLifecycle()
 
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
@@ -175,9 +179,9 @@ fun SettingsTab(
 
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var savePresetName by remember { mutableStateOf("") }
-    var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showClearStorageDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showRequestFeatureSheet by remember { mutableStateOf(false) }
     var showToneControls by remember { mutableStateOf(false) }
 
     var inputPrimary by remember(customPrimary) {
@@ -293,6 +297,13 @@ fun SettingsTab(
         )
     }
 
+    if (showRequestFeatureSheet) {
+        RequestFeatureSheet(
+            onSend = viewModel::sendFeatureRequest,
+            onDismiss = { showRequestFeatureSheet = false }
+        )
+    }
+
     // Dialog: About Fluidica
     if (showAboutDialog) {
         AlertDialog(
@@ -323,76 +334,6 @@ fun SettingsTab(
             },
             shape = RoundedCornerShape(FluidicaRadius.Base)
         )
-    }
-
-    // Bottom Sheet: Sleep Timer
-    if (showSleepTimerSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showSleepTimerSheet = false },
-            containerColor = FluidicaTheme.colors.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Sleep timer",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-                val timerOptions = listOf(
-                    0 to "Off",
-                    15 to "15 minutes",
-                    30 to "30 minutes",
-                    45 to "45 minutes",
-                    60 to "1 hour",
-                    90 to "90 minutes"
-                )
-                timerOptions.forEach { (mins, label) ->
-                    val isCurrentlyOff = mins == 0 && sleepTimerRemaining == null
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isCurrentlyOff) MaterialTheme.colorScheme.primaryContainer
-                                else Color.Transparent
-                            )
-                            .clickable {
-                                viewModel.setSleepTimer(mins)
-                                showSleepTimerSheet = false
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isCurrentlyOff) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isCurrentlyOff) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        )
-                        if (isCurrentlyOff) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 
     Box(
@@ -456,7 +397,12 @@ fun SettingsTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 20.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                ),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 flingBehavior = rememberLiquidFlingBehavior()
             ) {
@@ -526,7 +472,7 @@ fun SettingsTab(
                             SettingsGroupSwitchRow(
                                 icon = Icons.AutoMirrored.Outlined.VolumeUp,
                                 title = "Volume normalization",
-                                subtitle = "Keep perceived loudness balanced",
+                                subtitle = "Adds a small 3 dB boost to every song",
                                 checked = isNormalizationEnabled,
                                 onCheckedChange = { viewModel.toggleVolumeNormalization() },
                                 switchTestTag = "settings_normalization_switch"
@@ -544,22 +490,18 @@ fun SettingsTab(
                                 switchTestTag = "settings_weighted_shuffle_switch"
                             )
 
-                            GroupRowDivider()
+                            // Pausing for calls is always on, but Android has to allow it first
+                            if (!hasPhonePermission) {
+                                GroupRowDivider()
 
-                            // Sleep timer
-                            val timerSubtitle = sleepTimerRemaining?.let { secs ->
-                                val mins = secs / 60
-                                val rem = secs % 60
-                                if (mins > 0) "${mins}m ${rem}s remaining" else "${rem}s remaining"
-                            } ?: "Off"
-
-                            SettingsGroupNavRow(
-                                icon = Icons.Outlined.Timer,
-                                title = "Sleep timer",
-                                subtitle = timerSubtitle,
-                                onClick = { showSleepTimerSheet = true },
-                                modifier = Modifier.testTag("settings_sleep_timer_row")
-                            )
+                                SettingsGroupNavRow(
+                                    icon = Icons.Outlined.Smartphone,
+                                    title = "Allow Phone permission",
+                                    subtitle = "Lets music pause when your phone rings on silent",
+                                    onClick = onRequestPhonePermission,
+                                    modifier = Modifier.testTag("settings_phone_permission_row")
+                                )
+                            }
                         }
                     }
                 }
@@ -1229,6 +1171,39 @@ fun SettingsTab(
                                     }
                                 }
                             }
+
+                            GroupRowDivider()
+
+                            // Request a feature
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.Lightbulb,
+                                title = "Request a feature",
+                                subtitle = "Send your idea to the developer",
+                                onClick = { showRequestFeatureSheet = true },
+                                modifier = Modifier.testTag("settings_request_feature_row")
+                            )
+
+                            GroupRowDivider()
+
+                            // App tour
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.Slideshow,
+                                title = "App tour",
+                                subtitle = "See how Fluidica works",
+                                onClick = { viewModel.showTour() },
+                                modifier = Modifier.testTag("settings_tour_row")
+                            )
+
+                            GroupRowDivider()
+
+                            // What's new
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.NewReleases,
+                                title = "What's new",
+                                subtitle = "Changes in version ${BuildConfig.VERSION_NAME}",
+                                onClick = { viewModel.showWhatsNew() },
+                                modifier = Modifier.testTag("settings_whats_new_row")
+                            )
 
                             GroupRowDivider()
 

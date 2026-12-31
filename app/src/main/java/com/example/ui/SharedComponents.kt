@@ -1,7 +1,6 @@
 package com.example.ui
 
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -81,7 +80,6 @@ import com.example.ui.theme.FluidicaRadius
 import com.example.ui.theme.FluidicaTheme
 import com.example.ui.theme.artShadow
 import com.example.ui.theme.isSystemInDarkTheme
-import java.util.Locale
 
 /**
  * Animated equalizer bars rendered in the accent color to mark the currently playing track.
@@ -381,7 +379,7 @@ fun FluidicaSongActionsBottomSheet(
         queue.indexOfFirst { it.id == liveSong.id }
     }
     val isInQueue = queueIndex != -1
-    val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsStateWithLifecycle()
+    val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     var showSleepTimerPicker by remember { mutableStateOf(false) }
 
     val glassSurfaceBrush = Brush.verticalGradient(
@@ -568,52 +566,22 @@ fun FluidicaSongActionsBottomSheet(
                     testTag = "sheet_action_share"
                 )
 
-                SongSheetActionRow(
-                    icon = Icons.Default.Timer,
-                    title = if (sleepTimerRemaining != null) {
-                        val mins = sleepTimerRemaining!! / 60
-                        val secs = sleepTimerRemaining!! % 60
-                        String.format(Locale.getDefault(), "Sleep Timer (%02d:%02d)", mins, secs)
-                    } else {
-                        "Sleep Timer"
-                    },
-                    tint = if (sleepTimerRemaining != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    onClick = { showSleepTimerPicker = !showSleepTimerPicker },
-                    testTag = "sheet_action_sleep_timer"
-                )
-
-                AnimatedVisibility(visible = showSleepTimerPicker) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(0, 5, 15, 30, 60).forEach { mins ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .sizeIn(minHeight = 40.dp)
-                                    .clip(FluidicaFullShape)
-                                    .background(MaterialTheme.colorScheme.secondary)
-                                    .clickable {
-                                        viewModel.setSleepTimer(mins)
-                                        showSleepTimerPicker = false
-                                        onDismiss()
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (mins == 0) "Off" else "${mins}m",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (mins == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
-                                    )
-                                )
-                            }
+                Box {
+                    SongSheetActionRow(
+                        icon = Icons.Default.Timer,
+                        title = sleepTimer?.let { "Sleep Timer (${it.label()})" } ?: "Sleep Timer",
+                        tint = if (sleepTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        onClick = { showSleepTimerPicker = true },
+                        testTag = "sheet_action_sleep_timer"
+                    )
+                    SleepTimerMenu(
+                        expanded = showSleepTimerPicker,
+                        onDismiss = { showSleepTimerPicker = false },
+                        onSelect = {
+                            viewModel.setSleepTimer(it)
+                            onDismiss()
                         }
-                    }
+                    )
                 }
 
                 if (isInQueue) {
