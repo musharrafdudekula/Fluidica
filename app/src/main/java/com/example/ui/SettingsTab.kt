@@ -1,9 +1,9 @@
 package com.example.ui
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -14,7 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +36,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,14 +47,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Wallpaper
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -79,8 +76,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -102,7 +97,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +107,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.GrooveGame
+import com.example.HapticStrength
 import com.example.MusicTab
 import com.example.MusicViewModel
 import com.example.rememberLiquidFlingBehavior
@@ -128,7 +124,12 @@ import com.example.ui.theme.LightPrimary
 import com.example.ui.theme.MintAccent
 import com.example.ui.theme.RoseAccent
 import com.example.ui.theme.isSystemInDarkTheme
-import kotlin.math.roundToInt
+
+private enum class SettingsPage(val title: String) {
+    MAIN("Settings"),
+    CROSSFADE("Crossfade"),
+    EQUALIZER("Equalizer")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,6 +138,7 @@ fun SettingsTab(
     onScanClick: () -> Unit = { viewModel.scanFiles() },
     onBackUpPlaylists: () -> Unit = {},
     onRestorePlaylists: () -> Unit = {},
+    onOpenGroove: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val themePreset by viewModel.themePreset.collectAsStateWithLifecycle()
@@ -148,10 +150,7 @@ fun SettingsTab(
 
     val eqEnabled by viewModel.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by viewModel.equalizerPreset.collectAsStateWithLifecycle()
-    val eqBands by viewModel.equalizerBands.collectAsStateWithLifecycle()
     val eqAvailable by viewModel.equalizerAvailable.collectAsStateWithLifecycle()
-    val eqMinLevel by viewModel.equalizerMinLevel.collectAsStateWithLifecycle()
-    val eqMaxLevel by viewModel.equalizerMaxLevel.collectAsStateWithLifecycle()
     val isFade by viewModel.isFadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsStateWithLifecycle()
     val isSmartShuffleEnabled by viewModel.isSmartShuffleEnabled.collectAsStateWithLifecycle()
@@ -161,11 +160,6 @@ fun SettingsTab(
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val hasUnreadNotifications by viewModel.hasUnreadNotifications.collectAsStateWithLifecycle()
-
-    val customPresets by viewModel.customPresets.collectAsStateWithLifecycle()
-    val bassLevel by viewModel.bassLevel.collectAsStateWithLifecycle()
-    val midLevel by viewModel.midLevel.collectAsStateWithLifecycle()
-    val trebleLevel by viewModel.trebleLevel.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
@@ -180,12 +174,14 @@ fun SettingsTab(
     val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
     val localTrackCount = remember(songs) { songs.count { !it.isDemo } }
 
-    var showSavePresetDialog by remember { mutableStateOf(false) }
-    var savePresetName by remember { mutableStateOf("") }
+    // Starts on the main page each time Settings is opened
+    var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    val mainListState = rememberLazyListState()
+    BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
+
     var showClearStorageDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showRequestFeatureSheet by remember { mutableStateOf(false) }
-    var showToneControls by remember { mutableStateOf(false) }
 
     var inputPrimary by remember(customPrimary) {
         mutableStateOf(String.format("#%06X", (0xFFFFFF and customPrimary)))
@@ -202,61 +198,6 @@ fun SettingsTab(
         if (themePreset == "Custom Design") {
             showCustomCreator = true
         }
-    }
-
-    // Dialog: Save Custom Equalizer Preset
-    if (showSavePresetDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showSavePresetDialog = false
-                savePresetName = ""
-            },
-            title = {
-                Text(
-                    text = "Save EQ Preset",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-            },
-            text = {
-                OutlinedTextField(
-                    value = savePresetName,
-                    onValueChange = { savePresetName = it },
-                    label = { Text("Preset Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(FluidicaRadius.Base),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (savePresetName.isNotBlank()) {
-                            viewModel.saveCustomPreset(savePresetName.trim())
-                        }
-                        showSavePresetDialog = false
-                        savePresetName = ""
-                    },
-                    shape = FluidicaFullShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text("Save", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showSavePresetDialog = false
-                        savePresetName = ""
-                    }
-                ) {
-                    Text("Cancel")
-                }
-            },
-            shape = RoundedCornerShape(FluidicaRadius.Base)
-        )
     }
 
     // Dialog: Clear Imported Tracks Cache
@@ -309,6 +250,7 @@ fun SettingsTab(
 
     // Dialog: About Fluidica
     if (showAboutDialog) {
+        var versionTaps by remember { mutableStateOf(0) }
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
             title = {
@@ -321,7 +263,20 @@ fun SettingsTab(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Fluidica · Version ${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        // Hidden on purpose: nothing shows that this opens a game
+                        modifier = Modifier
+                            .pointerInput(Unit) {
+                                detectTapGestures {
+                                    versionTaps++
+                                    viewModel.triggerHaptic(HapticStrength.LIGHT)
+                                    if (versionTaps >= GrooveGame.SECRET_TAPS) {
+                                        showAboutDialog = false
+                                        onOpenGroove()
+                                    }
+                                }
+                            }
+                            .testTag("about_version")
                     )
                     Text(
                         text = "Lightweight offline and direct-link music player featuring 5-band hardware EQ, volume normalization, crossfade transitions, synced lyrics, and Material You theming.",
@@ -372,7 +327,9 @@ fun SettingsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = { viewModel.goBackFromSettings() },
+                    onClick = {
+                        if (page == SettingsPage.MAIN) viewModel.goBackFromSettings() else page = SettingsPage.MAIN
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("settings_back_button")
@@ -388,7 +345,7 @@ fun SettingsTab(
                 Spacer(modifier = Modifier.width(4.dp))
 
                 Text(
-                    text = "Settings",
+                    text = page.title,
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -396,7 +353,13 @@ fun SettingsTab(
                 )
             }
 
-            LazyColumn(
+            when (page) {
+                SettingsPage.MAIN -> Unit
+                SettingsPage.CROSSFADE -> CrossfadeSettings(viewModel)
+                SettingsPage.EQUALIZER -> EqualizerSettings(viewModel)
+            }
+            if (page == SettingsPage.MAIN) LazyColumn(
+                state = mainListState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -415,59 +378,27 @@ fun SettingsTab(
                         SettingsGroupLabel("PLAYBACK")
 
                         SettingsGroupCard {
-                            // Crossfade with inline slider matching mockup
-                            val sliderVal = if (isFade) crossfadeDuration.toFloat() else 0f
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .clickable { viewModel.toggleFadeEnabled() }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("settings_fade_switch"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Crossfade",
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    )
-                                    Text(
-                                        text = if (isFade) "Blend songs · ${crossfadeDuration}s" else "Blend songs together",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Slider(
-                                    value = sliderVal,
-                                    onValueChange = { raw ->
-                                        val rounded = raw.roundToInt()
-                                        if (rounded == 0) {
-                                            if (isFade) viewModel.toggleFadeEnabled()
-                                        } else {
-                                            if (!isFade) viewModel.toggleFadeEnabled()
-                                            viewModel.setCrossfadeDuration(rounded.coerceIn(2, 10))
-                                        }
-                                    },
-                                    valueRange = 0f..10f,
-                                    colors = SliderDefaults.colors(
-                                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                                        inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                        thumbColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                    modifier = Modifier.width(116.dp)
-                                )
-                            }
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.MusicNote,
+                                title = "Crossfade",
+                                subtitle = if (isFade) "$crossfadeDuration seconds" else "Off",
+                                onClick = { page = SettingsPage.CROSSFADE },
+                                modifier = Modifier.testTag("settings_crossfade_row")
+                            )
+
+                            GroupRowDivider()
+
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.GraphicEq,
+                                title = "Equalizer",
+                                subtitle = when {
+                                    !eqAvailable -> "Not available on this phone"
+                                    eqEnabled -> eqPreset
+                                    else -> "Off"
+                                },
+                                onClick = { page = SettingsPage.EQUALIZER },
+                                modifier = Modifier.testTag("settings_equalizer_row")
+                            )
 
                             GroupRowDivider()
 
@@ -496,272 +427,7 @@ fun SettingsTab(
                     }
                 }
 
-                // SECTION 2: EQUALIZER
-                item(key = "settings_section_equalizer") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SettingsGroupLabel("EQUALIZER")
-
-                            if (eqAvailable) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = "Reset",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        ),
-                                        modifier = Modifier
-                                            .clip(FluidicaFullShape)
-                                            .clickable { viewModel.setEqualizerPreset("Flat") }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    FluidicaSwitch(
-                                        checked = eqEnabled,
-                                        onCheckedChange = { viewModel.setEqualizerEnabled(it) },
-                                        modifier = Modifier.testTag("settings_eq_switch")
-                                    )
-                                }
-                            }
-                        }
-
-                        SettingsGroupCard {
-                            if (!eqAvailable) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Warning,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = "Equalizer unavailable",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.error
-                                            )
-                                        )
-                                        Text(
-                                            text = "Hardware audio effects are not supported on this device.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 18.dp, bottom = 14.dp)
-                                ) {
-                                    // 5 Interactive Vertical Bar Columns matching mockup (60, 230, 910, 3.6k, 14k)
-                                    val freqLabels = listOf("60", "230", "910", "3.6k", "14k")
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .alpha(if (eqEnabled) 1f else 0.45f),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.Bottom
-                                    ) {
-                                        eqBands.take(5).forEachIndexed { idx, levelDb ->
-                                            EqualizerBarColumn(
-                                                freqLabel = freqLabels.getOrElse(idx) { "" },
-                                                levelDb = levelDb,
-                                                minDb = eqMinLevel,
-                                                maxDb = eqMaxLevel,
-                                                enabled = eqEnabled,
-                                                onLevelChange = { newDb ->
-                                                    if (!eqEnabled) viewModel.setEqualizerEnabled(true)
-                                                    viewModel.setEqualizerBand(idx, newDb)
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    // Scrollable Preset Pill Row + "+ Save preset" matching mockup
-                                    val presets = listOf(
-                                        "Flat",
-                                        "Classical",
-                                        "Dance",
-                                        "Heavy Metal",
-                                        "Hip Hop",
-                                        "Jazz",
-                                        "Pop",
-                                        "Rock"
-                                    ) + customPresets.keys.toList()
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        presets.forEach { name ->
-                                            val isSelected = eqPreset == name
-                                            val chipBg = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.secondary
-                                            }
-                                            val chipText = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-
-                                            Row(
-                                                modifier = Modifier
-                                                    .heightIn(min = 36.dp)
-                                                    .clip(FluidicaFullShape)
-                                                    .background(chipBg)
-                                                    .clickable {
-                                                        if (!eqEnabled) viewModel.setEqualizerEnabled(true)
-                                                        viewModel.setEqualizerPreset(name)
-                                                    }
-                                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = name,
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = chipText
-                                                    ),
-                                                    maxLines = 1
-                                                )
-                                                if (name in customPresets.keys) {
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Default.Close,
-                                                        contentDescription = "Delete Custom Preset",
-                                                        tint = chipText.copy(alpha = 0.8f),
-                                                        modifier = Modifier
-                                                            .size(14.dp)
-                                                            .clickable { viewModel.deleteCustomPreset(name) }
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        // + Save preset pill
-                                        Row(
-                                            modifier = Modifier
-                                                .heightIn(min = 36.dp)
-                                                .clip(FluidicaFullShape)
-                                                .background(MaterialTheme.colorScheme.secondary)
-                                                .clickable { showSavePresetDialog = true }
-                                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "Save preset",
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                ),
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-
-                                    // Expandable Bass / Mid / Treble quick tone control (keeps existing feature)
-                                    GroupRowDivider(modifier = Modifier.padding(top = 14.dp))
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { showToneControls = !showToneControls }
-                                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "Tone control (Bass · Mid · Treble)",
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        )
-                                        Icon(
-                                            imageVector = if (showToneControls) {
-                                                Icons.Default.KeyboardArrowUp
-                                            } else {
-                                                Icons.Default.KeyboardArrowDown
-                                            },
-                                            contentDescription = if (showToneControls) "Hide Tone Control" else "Show Tone Control",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    AnimatedVisibility(
-                                        visible = showToneControls,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp)
-                                                .padding(top = 4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            ToneControlSliderRow(
-                                                label = "Bass",
-                                                levelDb = bassLevel,
-                                                minDb = eqMinLevel,
-                                                maxDb = eqMaxLevel,
-                                                onLevelChange = { viewModel.setBassLevel(it) }
-                                            )
-                                            ToneControlSliderRow(
-                                                label = "Mid",
-                                                levelDb = midLevel,
-                                                minDb = eqMinLevel,
-                                                maxDb = eqMaxLevel,
-                                                onLevelChange = { viewModel.setMidLevel(it) }
-                                            )
-                                            ToneControlSliderRow(
-                                                label = "Treble",
-                                                levelDb = trebleLevel,
-                                                minDb = eqMinLevel,
-                                                maxDb = eqMaxLevel,
-                                                onLevelChange = { viewModel.setTrebleLevel(it) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // SECTION 3: DOWNLOADS & STORAGE
+                // SECTION 2: DOWNLOADS & STORAGE
                 item(key = "settings_section_storage") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SettingsGroupLabel("DOWNLOADS & STORAGE")
@@ -897,7 +563,7 @@ fun SettingsTab(
                     }
                 }
 
-                // SECTION 4: APPEARANCE (3-card Auto / Light / Dark selector matching mockup)
+                // SECTION 3: APPEARANCE (3-card Auto / Light / Dark selector matching mockup)
                 item(key = "settings_section_appearance") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SettingsGroupLabel("APPEARANCE")
@@ -958,7 +624,7 @@ fun SettingsTab(
                     }
                 }
 
-                // SECTION 5: APP
+                // SECTION 4: APP
                 item(key = "settings_section_app") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SettingsGroupLabel("APP")
@@ -1244,7 +910,7 @@ fun SettingsTab(
 }
 
 @Composable
-private fun SettingsGroupLabel(text: String) {
+internal fun SettingsGroupLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall.copy(
@@ -1258,7 +924,7 @@ private fun SettingsGroupLabel(text: String) {
 }
 
 @Composable
-private fun SettingsGroupCard(
+internal fun SettingsGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
@@ -1278,7 +944,7 @@ private fun SettingsGroupCard(
 }
 
 @Composable
-private fun GroupRowDivider(modifier: Modifier = Modifier) {
+internal fun GroupRowDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier.padding(horizontal = 16.dp),
         thickness = 0.5.dp,
@@ -1287,7 +953,7 @@ private fun GroupRowDivider(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SettingsGroupSwitchRow(
+internal fun SettingsGroupSwitchRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -1461,95 +1127,6 @@ private fun ThemeModeTile(
 }
 
 @Composable
-private fun EqualizerBarColumn(
-    freqLabel: String,
-    levelDb: Int,
-    minDb: Int,
-    maxDb: Int,
-    enabled: Boolean,
-    onLevelChange: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val span = (maxDb - minDb).coerceAtLeast(1)
-    val targetFraction = ((levelDb - minDb).toFloat() / span.toFloat()).coerceIn(0.12f, 1f)
-    val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
-        label = "eqBarFraction"
-    )
-    var barHeightPx by remember { mutableStateOf(1f) }
-
-    fun updateFromOffsetY(offsetY: Float) {
-        if (barHeightPx <= 1f) return
-        val normalized = (1f - (offsetY / barHeightPx)).coerceIn(0f, 1f)
-        val rawDb = minDb + normalized * span
-        onLevelChange(rawDb.roundToInt().coerceIn(minDb, maxDb))
-    }
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(132.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f))
-                .onSizeChanged { barHeightPx = it.height.toFloat().coerceAtLeast(1f) }
-                .pointerInput(minDb, maxDb, enabled) {
-                    detectTapGestures { offset ->
-                        updateFromOffsetY(offset.y)
-                    }
-                }
-                .pointerInput(minDb, maxDb, enabled) {
-                    detectVerticalDragGestures { change, _ ->
-                        change.consume()
-                        updateFromOffsetY(change.position.y)
-                    }
-                },
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(animatedFraction)
-                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                    .background(
-                        if (enabled) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                    )
-            )
-            Text(
-                text = if (levelDb > 0) "+$levelDb" else "$levelDb",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (animatedFraction > 0.28f && enabled) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                ),
-                modifier = Modifier.padding(bottom = 6.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = freqLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            ),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
 private fun FluidicaThemeChip(
     label: String,
     swatchColor: Color,
@@ -1606,83 +1183,6 @@ private fun FluidicaThemeChip(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor
-            ),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ToneControlSliderRow(
-    label: String,
-    levelDb: Int,
-    minDb: Int,
-    maxDb: Int,
-    onLevelChange: (Int) -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            ),
-            modifier = Modifier.width(50.dp)
-        )
-        Slider(
-            value = levelDb.toFloat().coerceIn(minDb.toFloat(), maxDb.toFloat()),
-            onValueChange = { onLevelChange(it.toInt()) },
-            valueRange = minDb.toFloat()..maxDb.toFloat(),
-            modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.outline,
-                thumbColor = MaterialTheme.colorScheme.primary
-            )
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Box(
-            modifier = Modifier.width(54.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            ValuePill(
-                text = "${if (levelDb > 0) "+" else ""}${levelDb}dB",
-                isHighlighted = levelDb != 0
-            )
-        }
-    }
-}
-
-@Composable
-private fun ValuePill(
-    text: String,
-    isHighlighted: Boolean
-) {
-    Box(
-        modifier = Modifier
-            .clip(FluidicaFullShape)
-            .background(
-                if (isHighlighted) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.secondary
-                }
-            )
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                color = if (isHighlighted) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
             ),
             maxLines = 1
         )

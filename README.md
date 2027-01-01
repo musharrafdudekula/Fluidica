@@ -40,13 +40,13 @@ Fluidica plays the music already on your phone. It scans your storage, sorts you
 
 ## Screenshots
 
-<img src="docs/images/screenshots.png" alt="Fluidica screens: Home, Now Playing, Your Library, Search, Playback and equalizer, and Appearance" width="100%">
+<img src="docs/images/screenshots.png" alt="Fluidica screens: Home, Now Playing, Your Library, Search, Equalizer, and Appearance" width="100%">
 
 ## Features
 
-### What's New in v1.1.0
+### What's New in v1.2.0
 
-Make a ringtone from any part of a song, edit song details inside the file, sort your songs and browse them by folder. Fluidica also brings back your queue when you reopen it, and can back up your playlists. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.1.0) for everything in this version.
+The album art on Now Playing moves with the real beats in your music, and crossfade and the equalizer have their own pages in Settings. Your sound settings also stay when you reopen the app. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.2.0) for everything in this version.
 
 <details>
 <summary><b>Library</b></summary>
@@ -64,7 +64,7 @@ Make a ringtone from any part of a song, edit song details inside the file, sort
 <details>
 <summary><b>Player</b></summary>
 
-- **Now Playing:** Large artwork, seek bar, shuffle, repeat, like and share. Swipe up for the queue, or down to minimise.
+- **Now Playing:** Large artwork that moves with the beat, seek bar, shuffle, repeat, like and share. Swipe up for the queue, or down to minimise.
 - **Synced lyrics:** Fetch lyrics from LRCLIB and tap a line to jump to it.
 - **Queue:** Play next, add to queue, reorder and remove songs. It comes back when you reopen the app.
 - **Mini player:** Stays at the bottom of every tab. Swipe it to skip.
@@ -101,7 +101,7 @@ Make a ringtone from any part of a song, edit song details inside the file, sort
 <summary><b>Link importer</b></summary>
 
 - **Direct links:** Paste a link to an MP3, M4A, AAC, WAV, FLAC, OGG or Opus file to save it for offline listening, in its original format and quality.
-- **Tags and cover art:** Read from the file when it has them.
+- **Tags and cover art:** Read from the file when it has them. Without a title, the song is named after its file.
 - **No streaming sites:** Links from YouTube, Spotify, SoundCloud and similar services are not supported.
 
 </details>

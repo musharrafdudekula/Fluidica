@@ -4,16 +4,11 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -79,18 +74,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -411,7 +408,6 @@ private fun NowPlayingPortraitContent(
     val isShuffleEnabled by viewModel.isShuffleEnabled.collectAsStateWithLifecycle()
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
-    val amplitude by viewModel.audioAmplitude.collectAsStateWithLifecycle()
     val playbackSource by viewModel.playbackSource.collectAsStateWithLifecycle()
 
     val isPlaying = playbackState is PlaybackState.Playing
@@ -573,7 +569,7 @@ private fun NowPlayingPortraitContent(
                 NowPlayingHeroAlbumArt(
                     song = activeSong,
                     isPlaying = isPlaying,
-                    amplitude = amplitude,
+                    beat = rememberBeat(viewModel, activeSong, isPlaying),
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -986,7 +982,6 @@ private fun NowPlayingLandscapeContent(
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
-    val amplitude by viewModel.audioAmplitude.collectAsStateWithLifecycle()
 
     val isPlaying = playbackState is PlaybackState.Playing
     val haptic = LocalHapticFeedback.current
@@ -1063,7 +1058,7 @@ private fun NowPlayingLandscapeContent(
                     NowPlayingHeroAlbumArt(
                         song = activeSong,
                         isPlaying = isPlaying,
-                        amplitude = amplitude,
+                        beat = rememberBeat(viewModel, activeSong, isPlaying),
                         modifier = Modifier.size(112.dp)
                     )
 
@@ -1273,15 +1268,46 @@ private fun NowPlayingLandscapeContent(
     }
 }
 
+/** Follows the strength of the song's beat, frame by frame. Stays at 0 if the phone has animations turned off. */
+@Composable
+private fun rememberBeat(viewModel: MusicViewModel, song: SongEntity, isPlaying: Boolean): State<Float> {
+    val context = LocalContext.current
+    val beat = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(song.dataUri, isPlaying) {
+        beat.floatValue = 0f
+        val animations = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        if (!isPlaying || animations == 0f) return@LaunchedEffect
+        viewModel.loadBeats(song)
+        var reported = -1L
+        var position = 0L
+        var positionAt = 0L
+        while (true) {
+            withFrameMillis { now ->
+                // The player reports its position ten times a second, so the time in between is counted here
+                val latest = viewModel.currentPosition.value
+                if (latest != reported) {
+                    val expected = position + now - positionAt
+                    val isClose = reported >= 0 && abs(latest - expected) < 80
+                    position = if (isClose) expected + (latest - expected) / 4 else latest
+                    positionAt = now
+                    reported = latest
+                }
+                beat.floatValue = viewModel.beats.at(position + now - positionAt)
+            }
+        }
+    }
+    return beat
+}
+
 /**
- * Large Now Playing artwork with beat-reactive scale, ambient glow, and radial-gradient
+ * Large Now Playing artwork that moves with the song's beat, with an ambient glow and a radial-gradient
  * placeholder (bright hue top-left -> darker) when there is no embedded album art.
  */
 @Composable
 private fun NowPlayingHeroAlbumArt(
     song: SongEntity,
     isPlaying: Boolean,
-    amplitude: Float,
+    beat: State<Float>,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1310,29 +1336,8 @@ private fun NowPlayingHeroAlbumArt(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "hero_album_beat_pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (isPlaying) 1.035f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hero_pulse_scale"
-    )
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "hero_placeholder_rotation"
-    )
-
-    val reactiveScale = if (isPlaying) pulseScale + amplitude * 0.045f else 1f
-    val glowScale = 1.0f + amplitude * 0.22f
-    val glowAlpha = if (isPlaying) (0.20f + amplitude * 0.60f).coerceAtMost(0.88f) else 0.12f
+    // Slightly smaller while playing, so each beat has room to push it out
+    val restScale by animateFloatAsState(targetValue = if (isPlaying) 0.94f else 1f, label = "hero_rest_scale")
     val artShape = RoundedCornerShape(18.dp)
 
     val (orbBright, orbMid, orbDark) = remember(song.albumId, song.id) {
@@ -1346,18 +1351,17 @@ private fun NowPlayingHeroAlbumArt(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
-        // Ambient beat-reactive glow halo
+        // Glow that flashes with the beat
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scale(glowScale)
+                .graphicsLayer {
+                    scaleX = 1f + beat.value * 0.22f
+                    scaleY = scaleX
+                    alpha = if (isPlaying) 0.20f + beat.value * 0.65f else 0.12f
+                }
                 .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            orbBright.copy(alpha = glowAlpha),
-                            Color.Transparent
-                        )
-                    ),
+                    brush = Brush.radialGradient(colors = listOf(orbBright, Color.Transparent)),
                     shape = artShape
                 )
         )
@@ -1366,8 +1370,8 @@ private fun NowPlayingHeroAlbumArt(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = reactiveScale
-                    scaleY = reactiveScale
+                    scaleX = restScale + beat.value * 0.07f
+                    scaleY = scaleX
                 }
                 .artShadow(shape = artShape, elevation = 18.dp)
                 .clip(artShape)

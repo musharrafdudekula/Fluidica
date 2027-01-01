@@ -42,6 +42,21 @@ sealed class DownloadState {
     data class Error(val message: String) : DownloadState()
 }
 
+/** A readable song title from a link, for files that have no title of their own. */
+internal fun titleFromLink(url: String): String {
+    val path = url.substringBefore('#').substringBefore('?').substringAfter("://").substringAfter('/', "")
+    val fileName = path.trimEnd('/').substringAfterLast('/')
+    val decoded = try {
+        java.net.URLDecoder.decode(fileName.replace("+", "%2B"), "UTF-8")
+    } catch (e: IllegalArgumentException) {
+        fileName
+    }
+    return decoded.substringBeforeLast('.')
+        .replace('_', ' ').replace('-', ' ')
+        .replace(Regex("\\s+"), " ").trim()
+        .ifBlank { "Imported Track" }
+}
+
 class LinkDownloader(private val context: Context) {
     private val TAG = "LinkDownloader"
 
@@ -99,10 +114,7 @@ class LinkDownloader(private val context: Context) {
             )
         }
 
-        val fileName = android.net.Uri.parse(trimmed).lastPathSegment ?: ""
-        val guessTitle = fileName.substringBeforeLast('.', fileName)
-            .replace('_', ' ').replace('-', ' ').trim()
-            .ifBlank { "Imported Track" }
+        val guessTitle = titleFromLink(trimmed)
 
         if (looksLikeAudioUrl(trimmed)) {
             return@withContext DownloadState.MetadataFetched(
@@ -224,7 +236,7 @@ class LinkDownloader(private val context: Context) {
 
                 onProgress(1f, "Verifying audio…")
                 val processed = postProcessMetadata(
-                    outputFile, customId, title, artist, album, genre, thumbnailUrl
+                    outputFile, customId, title.ifBlank { titleFromLink(cleanUrl) }, artist, album, genre, thumbnailUrl
                 )
                 if (processed == null) {
                     outputFile.delete()
@@ -267,15 +279,8 @@ class LinkDownloader(private val context: Context) {
             } catch (e: Exception) { Log.e(TAG, "Failed to download provided thumbnail", e) }
         }
 
-        var finalTitle = extracted.title
-        if (finalTitle.isBlank() || finalTitle.startsWith("dl_") || finalTitle == "Imported Track") {
-            finalTitle = providedTitle.ifBlank {
-                (android.net.Uri.parse(outputFile.name).lastPathSegment ?: "Imported Track").substringBeforeLast('.')
-            }
-        }
-
         return SongEntity(
-            id = customId, title = finalTitle,
+            id = customId, title = extracted.title,
             artist = extracted.artist.ifBlank { "Unknown Artist" },
             album = extracted.album.ifBlank { "Downloads" },
             duration = if (extracted.duration > 0) extracted.duration else 180000L,

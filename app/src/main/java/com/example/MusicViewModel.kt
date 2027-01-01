@@ -285,7 +285,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
     val isFadeEnabled: StateFlow<Boolean> = audioPlayerManager.isFadeEnabled
     val crossfadeDuration: StateFlow<Int> = audioPlayerManager.crossfadeDuration
-    val audioAmplitude: StateFlow<Float> = audioPlayerManager.audioAmplitude
+
+    private val beatReader = BeatReader(application)
+    private var beatsJob: kotlinx.coroutines.Job? = null
+    private var beatsSong: String? = null
+
+    /** The beats of the song on the Now Playing screen. */
+    var beats = BeatMap()
+        private set
+
+    /** Finds the song's beats in the background. Does nothing if they were already read. */
+    fun loadBeats(song: SongEntity) {
+        if (beatsSong == song.dataUri) return
+        beatsSong = song.dataUri
+        beatsJob?.cancel()
+        val map = BeatMap()
+        beats = map
+        beatsJob = viewModelScope.launch { beatReader.read(song, currentPosition.value, map) }
+    }
 
     fun setCrossfadeDuration(seconds: Int) {
         audioPlayerManager.setCrossfadeDuration(seconds)

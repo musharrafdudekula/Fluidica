@@ -348,6 +348,7 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
     var showEditSongInfoDialogGlobal by remember { mutableStateOf(false) }
     var songToEditGlobal by remember { mutableStateOf<SongEntity?>(null) }
     var songForRingtone by remember { mutableStateOf<SongEntity?>(null) }
+    var showGroove by rememberSaveable { mutableStateOf(false) }
     var selectedCategoryGlobal by rememberSaveable { mutableStateOf("All") }
     var selectedAlbumForDetailGlobal by remember { mutableStateOf<AlbumItem?>(null) }
     var selectedFolderForDetailGlobal by remember { mutableStateOf<FolderItem?>(null) }
@@ -609,6 +610,7 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                                                 // Some file apps don't label backups as JSON, so text and unknown files are allowed too
                                                 restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                                             },
+                                            onOpenGroove = { showGroove = true },
                                             modifier = Modifier.nestedScroll(nestedScrollConnection)
                                         )
                                     }
@@ -945,6 +947,15 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                         // Start from the part that was just playing
                         startAtMs = if (activeSong?.id == song.id) viewModel.currentPosition.value else 0L,
                         onClose = { songForRingtone = null }
+                    )
+                }
+
+                if (showGroove) {
+                    com.example.ui.GrooveScreen(
+                        song = activeSong,
+                        onNote = { viewModel.triggerHaptic(HapticStrength.LIGHT) },
+                        onScratch = { viewModel.triggerHaptic(HapticStrength.HEAVY) },
+                        onClose = { showGroove = false }
                     )
                 }
 

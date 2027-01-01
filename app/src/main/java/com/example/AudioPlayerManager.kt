@@ -228,7 +228,10 @@ class AudioPlayerManager(rawContext: Context) {
     private val activeRepeatMode: RepeatMode
         get() = if (_sleepTimer.value == SleepTimer.EndOfQueue) RepeatMode.OFF else _repeatMode.value
 
-    private val _equalizerEnabled = MutableStateFlow(true)
+    private val soundStore = SoundStore(context)
+    private val savedSound = soundStore.load()
+
+    private val _equalizerEnabled = MutableStateFlow(savedSound.isEqualizerOn)
     val equalizerEnabled: StateFlow<Boolean> = _equalizerEnabled.asStateFlow()
 
     private val _equalizerAvailable = MutableStateFlow(true)
@@ -240,39 +243,52 @@ class AudioPlayerManager(rawContext: Context) {
     private val _equalizerMaxLevel = MutableStateFlow(15)
     val equalizerMaxLevel: StateFlow<Int> = _equalizerMaxLevel.asStateFlow()
 
-    private val _equalizerPreset = MutableStateFlow("Flat")
+    private val _equalizerPreset = MutableStateFlow(savedSound.preset)
     val equalizerPreset: StateFlow<String> = _equalizerPreset.asStateFlow()
 
-    private val _equalizerBands = MutableStateFlow(listOf(0, 0, 0, 0, 0))
+    private val _equalizerBands = MutableStateFlow(savedSound.bands)
     val equalizerBands: StateFlow<List<Int>> = _equalizerBands.asStateFlow()
 
-    private val _isFadeEnabled = MutableStateFlow(false)
+    private val _isFadeEnabled = MutableStateFlow(savedSound.isCrossfadeOn)
     val isFadeEnabled: StateFlow<Boolean> = _isFadeEnabled.asStateFlow()
 
-    private val _crossfadeDuration = MutableStateFlow(5)
+    private val _crossfadeDuration = MutableStateFlow(savedSound.crossfadeSeconds)
     val crossfadeDuration: StateFlow<Int> = _crossfadeDuration.asStateFlow()
 
-    private val _audioAmplitude = MutableStateFlow(0f)
-    val audioAmplitude: StateFlow<Float> = _audioAmplitude.asStateFlow()
 
     private var secondaryMediaPlayer: MediaPlayer? = null
     private var isCrossfading = false
     private var crossfadeJob: Job? = null
     private var crossfadeSong: SongEntity? = null // set once the next song has started
 
+    private fun saveSound() {
+        soundStore.save(
+            SoundChoices(
+                isCrossfadeOn = _isFadeEnabled.value,
+                crossfadeSeconds = _crossfadeDuration.value,
+                isVolumeNormalized = _volumeNormalizationEnabled.value,
+                isEqualizerOn = _equalizerEnabled.value,
+                preset = _equalizerPreset.value,
+                bands = _equalizerBands.value
+            )
+        )
+    }
+
     fun setCrossfadeDuration(seconds: Int) {
         _crossfadeDuration.value = seconds.coerceIn(2, 10)
+        saveSound()
     }
 
     private var equalizer: Equalizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var fadeJob: Job? = null
 
-    private val _volumeNormalizationEnabled = MutableStateFlow(true)
+    private val _volumeNormalizationEnabled = MutableStateFlow(savedSound.isVolumeNormalized)
     val volumeNormalizationEnabled: StateFlow<Boolean> = _volumeNormalizationEnabled.asStateFlow()
 
     fun toggleVolumeNormalization() {
         _volumeNormalizationEnabled.value = !_volumeNormalizationEnabled.value
+        saveSound()
         try {
             mediaPlayer?.audioSessionId?.let { initVolumeNormalizer(it) }
         } catch (e: Exception) {
@@ -331,6 +347,7 @@ class AudioPlayerManager(rawContext: Context) {
 
     fun setEqualizerEnabled(enabled: Boolean) {
         _equalizerEnabled.value = enabled
+        saveSound()
         equalizer?.enabled = enabled
         if (enabled) {
             applyBandsToHardware()
@@ -343,17 +360,20 @@ class AudioPlayerManager(rawContext: Context) {
         current[bandIndex] = levelDb.coerceIn(_equalizerMinLevel.value, _equalizerMaxLevel.value)
         _equalizerBands.value = current
         _equalizerPreset.value = "Custom"
+        saveSound()
         applyBandsToHardware()
     }
 
     fun setEqualizerPreset(presetName: String) {
         if (presetName == "Custom") {
             _equalizerPreset.value = "Custom"
+            saveSound()
             return
         }
         val bands = equalizerPresets[presetName] ?: return
         _equalizerPreset.value = presetName
         _equalizerBands.value = bands
+        saveSound()
         applyBandsToHardware()
     }
 
@@ -361,11 +381,13 @@ class AudioPlayerManager(rawContext: Context) {
         val coerced = bands.map { it.coerceIn(_equalizerMinLevel.value, _equalizerMaxLevel.value) }
         _equalizerBands.value = coerced
         _equalizerPreset.value = presetName
+        saveSound()
         applyBandsToHardware()
     }
 
     fun toggleFadeEnabled() {
         _isFadeEnabled.value = !_isFadeEnabled.value
+        saveSound()
     }
 
     private fun initEqualizer(audioSessionId: Int) {
@@ -1125,29 +1147,20 @@ class AudioPlayerManager(rawContext: Context) {
     private fun startProgressTracker() {
         progressJob?.cancel()
         progressJob = coroutineScope.launch {
-            var simTick = 0f
             while (true) {
                 mediaPlayer?.let { mp ->
                     try {
                         if (mp.isPlaying) {
                             val currentPos = mp.currentPosition.toLong()
                             _currentPosition.value = currentPos
-                            
-                            simTick += 0.2f
-                            val base = 0.4f + 0.3f * kotlin.math.sin(simTick)
-                            val noise = 0.3f * kotlin.random.Random.nextFloat()
-                            _audioAmplitude.value = (base + noise).coerceIn(0.1f, 1.0f)
 
                             val dur = _duration.value
                             if (playWhenReady && !isCrossfading && _isFadeEnabled.value && dur > 0 && currentPos >= dur - (_crossfadeDuration.value * 1000)) {
                                 triggerCrossfade()
                             }
-                        } else {
-                            _audioAmplitude.value = 0f
                         }
                     } catch (e: Exception) {
                         // Safe ignore if MediaPlayer gets released or is in non-playable state
-                        _audioAmplitude.value = 0f
                     }
                 }
                 delay(100)
@@ -1158,6 +1171,5 @@ class AudioPlayerManager(rawContext: Context) {
     private fun stopProgressTracker() {
         progressJob?.cancel()
         progressJob = null
-        _audioAmplitude.value = 0f
     }
 }

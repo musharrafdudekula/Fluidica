@@ -183,7 +183,8 @@ class RingtoneMaker(private val context: Context) {
         }
     }
 
-    private fun decode(
+    /** Reads the song's audio from [fromUs] to [toUs] and passes it on block by block. */
+    fun decode(
         song: SongEntity,
         fromUs: Long,
         toUs: Long,
@@ -266,17 +267,20 @@ class RingtoneMaker(private val context: Context) {
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         var muxer: MediaMuxer? = null
+        var pendingFormat: MediaFormat? = null
+        var pendingCsd: ByteBuffer? = null
         var codecStarted = false
         var muxerStarted = false
         var muxerStopAttempted = false
         var wroteSample = false
         var track = -1
-        var lastPresentationTimeUs = 0L
+        var lastPresentationTimeUs = -1L
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
             codecStarted = true
             val info = MediaCodec.BufferInfo()
+            val sampleInfo = MediaCodec.BufferInfo()
             var sent = 0
             var isInputDone = false
             var isDone = false
@@ -308,27 +312,52 @@ class RingtoneMaker(private val context: Context) {
                 val index = codec.dequeueOutputBuffer(info, WAIT_US)
                 if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     if (!muxerStarted) {
-                        val outputFormat = codec.outputFormat
-                        val newMuxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                        muxer = newMuxer
-                        track = newMuxer.addTrack(outputFormat)
-                        newMuxer.start()
-                        muxerStarted = true
+                        pendingFormat = codec.outputFormat
                     }
                 } else if (index >= 0) {
-                    val isSound = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
-                    val activeMuxer = muxer
-                    if (activeMuxer != null && muxerStarted && track >= 0 && isSound && info.size > 0) {
-                        val outputBuffer = codec.getOutputBuffer(index)
-                        if (outputBuffer != null) {
-                            outputBuffer.position(info.offset)
-                            outputBuffer.limit(info.offset + info.size)
-                            if (info.presentationTimeUs < lastPresentationTimeUs) {
-                                info.presentationTimeUs = lastPresentationTimeUs
+                    val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    val outputBuffer = codec.getOutputBuffer(index)
+                    if (outputBuffer != null && info.size > 0 && info.offset >= 0 && info.offset + info.size <= outputBuffer.capacity()) {
+                        outputBuffer.limit(info.offset + info.size)
+                        outputBuffer.position(info.offset)
+                        if (isConfig) {
+                            val csd = ByteBuffer.allocate(info.size)
+                            csd.put(outputBuffer)
+                            csd.flip()
+                            pendingCsd = csd
+                        } else {
+                            if (!muxerStarted) {
+                                val targetFormat = pendingFormat ?: runCatching { codec.outputFormat }.getOrNull()
+                                if (targetFormat != null && targetFormat.containsKey(MediaFormat.KEY_MIME)) {
+                                    if (!targetFormat.containsKey("csd-0") && pendingCsd != null) {
+                                        targetFormat.setByteBuffer("csd-0", pendingCsd!!.duplicate())
+                                    }
+                                    if (output.exists()) output.delete()
+                                    val newMuxer = MediaMuxer(output.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                                    muxer = newMuxer
+                                    track = newMuxer.addTrack(targetFormat)
+                                    newMuxer.start()
+                                    muxerStarted = true
+                                }
                             }
-                            lastPresentationTimeUs = info.presentationTimeUs
-                            activeMuxer.writeSampleData(track, outputBuffer, info)
-                            wroteSample = true
+                            val activeMuxer = muxer
+                            if (activeMuxer != null && muxerStarted && track >= 0) {
+                                val ptsUs = if (!wroteSample) {
+                                    maxOf(0L, info.presentationTimeUs)
+                                } else {
+                                    maxOf(lastPresentationTimeUs + 1L, info.presentationTimeUs)
+                                }
+                                lastPresentationTimeUs = ptsUs
+                                // Strip EOS and codec-config flags so MPEG4Writer doesn't abort the track mid-write.
+                                sampleInfo.set(
+                                    info.offset,
+                                    info.size,
+                                    ptsUs,
+                                    info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME
+                                )
+                                activeMuxer.writeSampleData(track, outputBuffer, sampleInfo)
+                                wroteSample = true
+                            }
                         }
                     }
                     codec.releaseOutputBuffer(index, false)

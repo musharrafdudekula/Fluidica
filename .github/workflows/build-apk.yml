@@ -51,7 +51,7 @@ jobs:
           fi
 
       - name: Test the library, queue, backups, call handling and welcome screens
-        run: gradle testDebugUnitTest --tests 'com.example.Scan*' --tests 'com.example.AudioFocus*' --tests 'com.example.Welcome*' --tests 'com.example.Queue*' --tests 'com.example.SongTags*' --tests 'com.example.Ringtone*' --tests 'com.example.PlaylistBackup*' --stacktrace
+        run: gradle testDebugUnitTest --tests 'com.example.Scan*' --tests 'com.example.AudioFocus*' --tests 'com.example.Welcome*' --tests 'com.example.Queue*' --tests 'com.example.SongTags*' --tests 'com.example.Ringtone*' --tests 'com.example.PlaylistBackup*' --tests 'com.example.Groove*' --tests 'com.example.Beat*' --tests 'com.example.Sound*' --tests 'com.example.Link*' --stacktrace
 
       - name: Build release APK
         # The release signing config expects the key alias "upload", so the same key is copied under that alias.
