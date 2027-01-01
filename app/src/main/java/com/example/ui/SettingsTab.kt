@@ -1,20 +1,13 @@
 package com.example.ui
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,34 +30,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Slideshow
-import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,14 +58,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,14 +73,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,26 +85,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.GrooveGame
 import com.example.HapticStrength
-import com.example.MusicTab
 import com.example.MusicViewModel
 import com.example.rememberLiquidFlingBehavior
-import com.example.ui.theme.AmberAccent
-import com.example.ui.theme.CyanAccent
-import com.example.ui.theme.DarkPrimary
-import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.FluidicaFullShape
 import com.example.ui.theme.FluidicaRadius
 import com.example.ui.theme.FluidicaTheme
-import com.example.ui.theme.GoldAccent
-import com.example.ui.theme.LightPrimary
-import com.example.ui.theme.MintAccent
-import com.example.ui.theme.RoseAccent
 import com.example.ui.theme.isSystemInDarkTheme
 
 private enum class SettingsPage(val title: String) {
     MAIN("Settings"),
+    PROFILES("Sound profiles"),
     CROSSFADE("Crossfade"),
-    EQUALIZER("Equalizer")
+    EQUALIZER("Equalizer"),
+    APPEARANCE("Appearance")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,12 +111,10 @@ fun SettingsTab(
     modifier: Modifier = Modifier
 ) {
     val themePreset by viewModel.themePreset.collectAsStateWithLifecycle()
-    val customPrimary by viewModel.customPrimary.collectAsStateWithLifecycle()
-    val customSecondary by viewModel.customSecondary.collectAsStateWithLifecycle()
-    val customBackground by viewModel.customBackground.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val followSystemTheme by viewModel.followSystemTheme.collectAsStateWithLifecycle()
 
+    val soundProfiles by viewModel.soundProfiles.collectAsStateWithLifecycle()
     val eqEnabled by viewModel.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by viewModel.equalizerPreset.collectAsStateWithLifecycle()
     val eqAvailable by viewModel.equalizerAvailable.collectAsStateWithLifecycle()
@@ -155,21 +122,13 @@ fun SettingsTab(
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsStateWithLifecycle()
     val isSmartShuffleEnabled by viewModel.isSmartShuffleEnabled.collectAsStateWithLifecycle()
     val isNormalizationEnabled by viewModel.volumeNormalizationEnabled.collectAsStateWithLifecycle()
-    val isDynamicThemeEnabled by viewModel.dynamicThemeEnabled.collectAsStateWithLifecycle()
 
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val hasUnreadNotifications by viewModel.hasUnreadNotifications.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
     val primaryColor = MaterialTheme.colorScheme.primary
-    val isMaterialYouSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val materialYouPreviewColor = if (isMaterialYouSupported) {
-        if (isDark) dynamicDarkColorScheme(context).primary else dynamicLightColorScheme(context).primary
-    } else {
-        primaryColor
-    }
 
     val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
     val localTrackCount = remember(songs) { songs.count { !it.isDemo } }
@@ -182,23 +141,6 @@ fun SettingsTab(
     var showClearStorageDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showRequestFeatureSheet by remember { mutableStateOf(false) }
-
-    var inputPrimary by remember(customPrimary) {
-        mutableStateOf(String.format("#%06X", (0xFFFFFF and customPrimary)))
-    }
-    var inputSecondary by remember(customSecondary) {
-        mutableStateOf(String.format("#%06X", (0xFFFFFF and customSecondary)))
-    }
-    var inputBackground by remember(customBackground) {
-        mutableStateOf(String.format("#%06X", (0xFFFFFF and customBackground)))
-    }
-
-    var showCustomCreator by remember { mutableStateOf(themePreset == "Custom Design") }
-    LaunchedEffect(themePreset) {
-        if (themePreset == "Custom Design") {
-            showCustomCreator = true
-        }
-    }
 
     // Dialog: Clear Imported Tracks Cache
     if (showClearStorageDialog) {
@@ -355,8 +297,10 @@ fun SettingsTab(
 
             when (page) {
                 SettingsPage.MAIN -> Unit
+                SettingsPage.PROFILES -> ProfileSettings(viewModel)
                 SettingsPage.CROSSFADE -> CrossfadeSettings(viewModel)
                 SettingsPage.EQUALIZER -> EqualizerSettings(viewModel)
+                SettingsPage.APPEARANCE -> AppearanceSettings(viewModel)
             }
             if (page == SettingsPage.MAIN) LazyColumn(
                 state = mainListState,
@@ -378,6 +322,16 @@ fun SettingsTab(
                         SettingsGroupLabel("PLAYBACK")
 
                         SettingsGroupCard {
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.Tune,
+                                title = "Sound profiles",
+                                subtitle = soundProfiles.active.name,
+                                onClick = { page = SettingsPage.PROFILES },
+                                modifier = Modifier.testTag("settings_profiles_row")
+                            )
+
+                            GroupRowDivider()
+
                             SettingsGroupNavRow(
                                 icon = Icons.Outlined.MusicNote,
                                 title = "Crossfade",
@@ -563,300 +517,19 @@ fun SettingsTab(
                     }
                 }
 
-                // SECTION 3: APPEARANCE (3-card Auto / Light / Dark selector matching mockup)
-                item(key = "settings_section_appearance") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SettingsGroupLabel("APPEARANCE")
-
-                        SettingsGroupCard {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    ThemeModeTile(
-                                        label = "Auto",
-                                        icon = Icons.Outlined.Smartphone,
-                                        isSelected = followSystemTheme,
-                                        onClick = { viewModel.setFollowSystemTheme(true) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_theme_auto")
-                                    )
-                                    ThemeModeTile(
-                                        label = "Light",
-                                        icon = Icons.Outlined.WbSunny,
-                                        isSelected = !followSystemTheme && !isDarkMode,
-                                        onClick = { viewModel.setIsDarkMode(false) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_theme_light")
-                                    )
-                                    ThemeModeTile(
-                                        label = "Dark",
-                                        icon = Icons.Outlined.DarkMode,
-                                        isSelected = !followSystemTheme && isDarkMode,
-                                        onClick = { viewModel.setIsDarkMode(true) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_theme_dark")
-                                    )
-                                }
-
-                                val appearanceStatus = when {
-                                    followSystemTheme -> "Following your phone's setting · currently ${if (isDark) "dark" else "light"}"
-                                    isDarkMode -> "Always using dark appearance"
-                                    else -> "Always using light appearance"
-                                }
-
-                                Text(
-                                    text = appearanceStatus,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // SECTION 4: APP
+                // SECTION 3: APP
                 item(key = "settings_section_app") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SettingsGroupLabel("APP")
 
                         SettingsGroupCard {
-                            // Notifications
                             SettingsGroupNavRow(
-                                icon = Icons.Outlined.NotificationsNone,
-                                title = "Notifications",
-                                subtitle = if (hasUnreadNotifications) "Unread updates available" else null,
-                                showBadgeDot = hasUnreadNotifications,
-                                onClick = { viewModel.selectTab(MusicTab.NOTIFICATIONS) },
-                                modifier = Modifier.testTag("settings_notifications_row")
-                            )
-
-                            GroupRowDivider()
-
-                            // Dynamic colours
-                            SettingsGroupSwitchRow(
                                 icon = Icons.Outlined.Palette,
-                                title = "Dynamic colours",
-                                subtitle = "Match player to album art",
-                                checked = isDynamicThemeEnabled,
-                                onCheckedChange = { viewModel.setDynamicThemeEnabled(it) },
-                                switchTestTag = "settings_dynamic_color_switch"
+                                title = "Appearance",
+                                subtitle = appearanceSummary(followSystemTheme, isDarkMode, themePreset),
+                                onClick = { page = SettingsPage.APPEARANCE },
+                                modifier = Modifier.testTag("settings_appearance_row")
                             )
-
-                            GroupRowDivider()
-
-                            // Accent Theme & Material You Wallpaper Theme
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Wallpaper,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Accent theme",
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        )
-                                        Text(
-                                            text = if (themePreset == "Material You") {
-                                                if (isMaterialYouSupported) {
-                                                    "Material You · Matches phone wallpaper"
-                                                } else {
-                                                    "Requires Android 12+"
-                                                }
-                                            } else {
-                                                themePreset
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                val builtInThemes = remember(isDark) {
-                                    listOf(
-                                        "Emerald Aurora" to EmeraldAccent,
-                                        "Crimson Rose" to RoseAccent,
-                                        "Sunset Amber" to AmberAccent,
-                                        "Ocean Cyan" to CyanAccent,
-                                        "Midnight Neon" to DarkPrimary,
-                                        "Nordic Mint" to MintAccent,
-                                        "Retro Gold" to GoldAccent
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    FluidicaThemeChip(
-                                        label = "Fluidica Teal",
-                                        swatchColor = if (isDark) DarkPrimary else LightPrimary,
-                                        isSelected = themePreset == "Fluidica Teal" && !showCustomCreator,
-                                        onClick = {
-                                            viewModel.setThemePreset("Fluidica Teal")
-                                            showCustomCreator = false
-                                        }
-                                    )
-
-                                    FluidicaThemeChip(
-                                        label = "Material You",
-                                        swatchColor = materialYouPreviewColor,
-                                        leadingIcon = Icons.Default.Wallpaper,
-                                        showSwatch = true,
-                                        isSelected = themePreset == "Material You" && !showCustomCreator,
-                                        modifier = Modifier.testTag("theme_preset_material_you"),
-                                        onClick = {
-                                            viewModel.setThemePreset("Material You")
-                                            showCustomCreator = false
-                                        }
-                                    )
-
-                                    builtInThemes.forEach { (preset, swatchColor) ->
-                                        FluidicaThemeChip(
-                                            label = preset,
-                                            swatchColor = swatchColor,
-                                            isSelected = themePreset == preset && !showCustomCreator,
-                                            onClick = {
-                                                viewModel.setThemePreset(preset)
-                                                showCustomCreator = false
-                                            }
-                                        )
-                                    }
-
-                                    FluidicaThemeChip(
-                                        label = "Custom",
-                                        swatchColor = Color(customPrimary),
-                                        leadingIcon = Icons.Default.Palette,
-                                        isSelected = showCustomCreator,
-                                        onClick = {
-                                            viewModel.setThemePreset("Custom Design")
-                                            showCustomCreator = !showCustomCreator || themePreset != "Custom Design"
-                                        }
-                                    )
-                                }
-
-                                AnimatedVisibility(
-                                    visible = showCustomCreator,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .padding(top = 12.dp)
-                                            .clip(RoundedCornerShape(FluidicaRadius.Base))
-                                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.65f else 0.55f))
-                                            .padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "Custom Color Builder",
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        )
-
-                                        ColorInputRow(
-                                            label = "Primary Accent",
-                                            value = inputPrimary,
-                                            currentColor = Color(customPrimary),
-                                            onValueChange = { hex ->
-                                                inputPrimary = hex
-                                                parseHexColor(hex)?.let { viewModel.setCustomPrimary(it.toArgb()) }
-                                            }
-                                        )
-
-                                        ColorInputRow(
-                                            label = "Secondary Accent",
-                                            value = inputSecondary,
-                                            currentColor = Color(customSecondary),
-                                            onValueChange = { hex ->
-                                                inputSecondary = hex
-                                                parseHexColor(hex)?.let { viewModel.setCustomSecondary(it.toArgb()) }
-                                            }
-                                        )
-
-                                        ColorInputRow(
-                                            label = "Background Tint",
-                                            value = inputBackground,
-                                            currentColor = Color(customBackground),
-                                            onValueChange = { hex ->
-                                                inputBackground = hex
-                                                parseHexColor(hex)?.let { viewModel.setCustomBackground(it.toArgb()) }
-                                            }
-                                        )
-
-                                        val swatches = listOf(
-                                            Triple(0xFF009891, 0xFF00E3D1, 0xFF060A0D),
-                                            Triple(0xFFF43F5E, 0xFFFDA4AF, 0xFF0F0C0E),
-                                            Triple(0xFF10B981, 0xFF6EE7B7, 0xFF060D0B),
-                                            Triple(0xFFF59E0B, 0xFFFCD34D, 0xFF0F0E0A),
-                                            Triple(0xFF06B6D4, 0xFF67E8F9, 0xFF080C0E)
-                                        )
-
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            swatches.forEach { (p, s, b) ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(40.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(b))
-                                                        .border(2.dp, Color(p), CircleShape)
-                                                        .clickable {
-                                                            viewModel.setCustomPrimary(p.toInt())
-                                                            viewModel.setCustomSecondary(s.toInt())
-                                                            viewModel.setCustomBackground(b.toInt())
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(14.dp)
-                                                            .clip(CircleShape)
-                                                            .background(Color(s))
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
 
                             GroupRowDivider()
 
@@ -1011,7 +684,6 @@ private fun SettingsGroupNavRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
-    showBadgeDot: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1050,211 +722,12 @@ private fun SettingsGroupNavRow(
                 )
             }
         }
-        if (showBadgeDot) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
         )
-    }
-}
-
-@Composable
-private fun ThemeModeTile(
-    label: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isDark = isSystemInDarkTheme()
-    val tileShape = RoundedCornerShape(14.dp)
-    val bgColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.12f else 0.10f)
-    } else {
-        MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.72f else 0.85f)
-    }
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        Color.Transparent
-    }
-    val contentTint = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Column(
-        modifier = modifier
-            .heightIn(min = 84.dp)
-            .clip(tileShape)
-            .background(bgColor, tileShape)
-            .border(
-                width = if (isSelected) 1.5.dp else 0.dp,
-                color = borderColor,
-                shape = tileShape
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 14.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = contentTint,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            )
-        )
-    }
-}
-
-@Composable
-private fun FluidicaThemeChip(
-    label: String,
-    swatchColor: Color,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    leadingIcon: ImageVector? = null,
-    showSwatch: Boolean = leadingIcon == null
-) {
-    val bgColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.secondary
-    }
-    val contentColor = if (isSelected) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-
-    Row(
-        modifier = modifier
-            .heightIn(min = 36.dp)
-            .clip(FluidicaFullShape)
-            .background(bgColor, shape = FluidicaFullShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(14.dp)
-            )
-        }
-        if (showSwatch) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(swatchColor)
-                    .border(
-                        width = 1.dp,
-                        color = contentColor.copy(alpha = if (isSelected) 0.7f else 0.25f),
-                        shape = CircleShape
-                    )
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = contentColor
-            ),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-fun ColorInputRow(
-    label: String,
-    value: String,
-    currentColor: Color,
-    onValueChange: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            OutlinedTextField(
-                value = value,
-                onValueChange = { input ->
-                    if (input.length <= 7 && (input.isEmpty() || input.startsWith("#"))) {
-                        onValueChange(input)
-                    }
-                },
-                placeholder = { Text("#009891", style = MaterialTheme.typography.labelSmall) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Done
-                ),
-                textStyle = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    focusedContainerColor = FluidicaTheme.colors.card,
-                    unfocusedContainerColor = FluidicaTheme.colors.card
-                ),
-                shape = RoundedCornerShape(FluidicaRadius.Base),
-                modifier = Modifier.fillMaxWidth(0.88f)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(currentColor)
-                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-        )
-    }
-}
-
-private fun parseHexColor(hex: String): Color? {
-    val cleanHex = hex.trim().replace("#", "")
-    if (cleanHex.length != 6) return null
-    return try {
-        Color(android.graphics.Color.parseColor("#$cleanHex"))
-    } catch (_: Exception) {
-        null
     }
 }
 

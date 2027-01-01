@@ -417,6 +417,48 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putBoolean("follow_system_theme", follow).apply()
     }
 
+    private val profileManager: SoundProfileManager by lazy {
+        SoundProfileManager(
+            context = application,
+            player = audioPlayerManager,
+            currentLook = { ProfileLook(_followSystemTheme.value, _isDarkMode.value, _themePreset.value) },
+            applyLook = { look ->
+                setIsDarkMode(look.isDark)
+                setFollowSystemTheme(look.followsPhone)
+                setThemePreset(look.preset)
+            },
+            onSwitchedByDevice = { _scanMessage.value = "${it.name} profile is on" }
+        )
+    }
+    val soundProfiles: StateFlow<SoundProfiles> get() = profileManager.profiles
+    val connectedDevices: StateFlow<Set<String>> get() = profileManager.connectedDevices
+
+    fun soundProfilesNow(): SoundProfiles = profileManager.withCurrentChoices()
+
+    fun changeSoundProfiles(transform: (SoundProfiles) -> SoundProfiles) = profileManager.change(transform)
+
+    fun switchSoundProfile(id: String) {
+        triggerHaptic(HapticStrength.LIGHT)
+        profileManager.change { it.switchTo(id) }
+    }
+
+    /** Starts as a copy of how the app sounds now, and turns it on. */
+    fun addSoundProfile(name: String) {
+        val id = java.util.UUID.randomUUID().toString()
+        profileManager.change { profiles ->
+            val current = profiles.active
+            profiles.add(
+                current.copy(
+                    id = id,
+                    name = name,
+                    look = if (current.id == SoundProfiles.NORMAL) null else current.look,
+                    sleepMinutes = null,
+                    devices = emptyList()
+                )
+            ).switchTo(id)
+        }
+    }
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -691,6 +733,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         MusicService.controls = playbackControls
         MusicService.sessionToken = playbackSession.token
         viewModelScope.launch { publishPlayback() }
+        profileManager.start()
 
         // Initialize the built-in demo songs so the app is immediately usable
         viewModelScope.launch {
@@ -1292,6 +1335,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        profileManager.stop()
         MusicService.stop(getApplication())
         MusicService.controls = null
         MusicService.sessionToken = null

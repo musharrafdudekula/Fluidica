@@ -46,7 +46,7 @@ Fluidica plays the music already on your phone. It scans your storage, sorts you
 
 ### What's New in v1.2.0
 
-The album art on Now Playing moves with the real beats in your music, and crossfade and the equalizer have their own pages in Settings. Your sound settings also stay when you reopen the app. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.2.0) for everything in this version.
+Sound profiles keep different settings for your car, earbuds and bedtime, and can turn on by themselves when your car or headphones connect. The album art on Now Playing also moves with the real beats in your music, and your sound settings stay when you reopen the app. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.2.0) for everything in this version.
 
 <details>
 <summary><b>Library</b></summary>
@@ -79,6 +79,7 @@ The album art on Now Playing moves with the real beats in your music, and crossf
 <details>
 <summary><b>Sound</b></summary>
 
+- **Sound profiles:** Keep separate settings for the car, earbuds, sleep or anything else. A profile can turn on when a Bluetooth or wired device connects.
 - **Equalizer:** Five bands, eight presets and your own saved presets.
 - **Tone control:** Quick bass, mid and treble sliders.
 - **Crossfade:** Blend songs together over 2 to 10 seconds.

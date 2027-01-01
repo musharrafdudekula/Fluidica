@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -385,6 +386,8 @@ fun FluidicaSongActionsBottomSheet(
     val isInQueue = queueIndex != -1
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
     var showSleepTimerPicker by remember { mutableStateOf(false) }
+    val soundProfiles by viewModel.soundProfiles.collectAsStateWithLifecycle()
+    var showProfilePicker by remember { mutableStateOf(false) }
 
     val glassSurfaceBrush = Brush.verticalGradient(
         colors = listOf(
@@ -605,6 +608,24 @@ fun FluidicaSongActionsBottomSheet(
                         onDismiss = { showSleepTimerPicker = false },
                         onSelect = {
                             viewModel.setSleepTimer(it)
+                            onDismiss()
+                        }
+                    )
+                }
+
+                Box {
+                    SongSheetActionRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Sound Profile (${soundProfiles.active.name})",
+                        onClick = { showProfilePicker = true },
+                        testTag = "sheet_action_sound_profile"
+                    )
+                    SoundProfileMenu(
+                        expanded = showProfilePicker,
+                        profiles = soundProfiles,
+                        onDismiss = { showProfilePicker = false },
+                        onSelect = {
+                            viewModel.switchSoundProfile(it)
                             onDismiss()
                         }
                     )

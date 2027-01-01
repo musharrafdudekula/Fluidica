@@ -261,17 +261,25 @@ class AudioPlayerManager(rawContext: Context) {
     private var crossfadeJob: Job? = null
     private var crossfadeSong: SongEntity? = null // set once the next song has started
 
-    private fun saveSound() {
-        soundStore.save(
-            SoundChoices(
-                isCrossfadeOn = _isFadeEnabled.value,
-                crossfadeSeconds = _crossfadeDuration.value,
-                isVolumeNormalized = _volumeNormalizationEnabled.value,
-                isEqualizerOn = _equalizerEnabled.value,
-                preset = _equalizerPreset.value,
-                bands = _equalizerBands.value
-            )
+    val soundChoices: SoundChoices
+        get() = SoundChoices(
+            isCrossfadeOn = _isFadeEnabled.value,
+            crossfadeSeconds = _crossfadeDuration.value,
+            isVolumeNormalized = _volumeNormalizationEnabled.value,
+            isEqualizerOn = _equalizerEnabled.value,
+            preset = _equalizerPreset.value,
+            bands = _equalizerBands.value
         )
+
+    private fun saveSound() = soundStore.save(soundChoices)
+
+    /** Changes every sound choice at once. The music keeps playing. */
+    fun applySound(choices: SoundChoices) {
+        _isFadeEnabled.value = choices.isCrossfadeOn
+        _crossfadeDuration.value = choices.crossfadeSeconds.coerceIn(2, 10)
+        _equalizerEnabled.value = choices.isEqualizerOn
+        setEqualizerBandsDirect(choices.bands, choices.preset)
+        if (_volumeNormalizationEnabled.value != choices.isVolumeNormalized) toggleVolumeNormalization()
     }
 
     fun setCrossfadeDuration(seconds: Int) {

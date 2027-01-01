@@ -11,11 +11,13 @@ data class ReleaseNote(val versionCode: Int, val versionName: String, val change
 object ReleaseNotes {
     val all = listOf(
         ReleaseNote(
-            versionCode = 6,
+            versionCode = 7,
             versionName = "1.2.0",
             changes = listOf(
+                "Sound profiles: keep different sound settings for your car, earbuds and bedtime.",
+                "A profile can turn on by itself when your car or headphones connect.",
                 "The album art on Now Playing now moves with the real beats in your music.",
-                "Crossfade and the equalizer have their own pages in Settings.",
+                "Crossfade, the equalizer and Appearance have their own pages in Settings.",
                 "Your crossfade, equalizer and volume normalization choices stay when you reopen the app.",
                 "Songs saved from a link get a proper name when the file has no title."
             )

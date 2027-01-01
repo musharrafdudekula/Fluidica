@@ -63,8 +63,9 @@ import com.example.ui.theme.FluidicaFullShape
 import com.example.ui.theme.FluidicaRadius
 import kotlin.math.roundToInt
 
+/** A page inside Settings. */
 @Composable
-private fun SoundSettingsPage(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSubPage(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -83,7 +84,7 @@ internal fun CrossfadeSettings(viewModel: MusicViewModel) {
     val isOn by viewModel.isFadeEnabled.collectAsStateWithLifecycle()
     val seconds by viewModel.crossfadeDuration.collectAsStateWithLifecycle()
 
-    SoundSettingsPage {
+    SettingsSubPage {
         SettingsGroupCard {
             SettingsGroupSwitchRow(
                 icon = Icons.Outlined.MusicNote,
@@ -202,7 +203,7 @@ internal fun EqualizerSettings(viewModel: MusicViewModel) {
     }
 
     if (!eqAvailable) {
-        SoundSettingsPage {
+        SettingsSubPage {
             SettingsGroupCard {
                 Row(
                     modifier = Modifier
@@ -237,7 +238,7 @@ internal fun EqualizerSettings(viewModel: MusicViewModel) {
         return
     }
 
-    SoundSettingsPage {
+    SettingsSubPage {
         SettingsGroupCard {
             SettingsGroupSwitchRow(
                 icon = Icons.Outlined.GraphicEq,
