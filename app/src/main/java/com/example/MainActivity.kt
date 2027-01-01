@@ -156,6 +156,9 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -172,6 +175,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
@@ -248,12 +252,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private val viewModel: MusicViewModel by viewModels()
-
-    override fun onResume() {
-        super.onResume()
-        // The Phone permission can be allowed or removed while the app is in the background
-        viewModel.watchForCalls()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -349,6 +347,7 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
     var songToAddToPlaylistGlobal by remember { mutableStateOf<SongEntity?>(null) }
     var showEditSongInfoDialogGlobal by remember { mutableStateOf(false) }
     var songToEditGlobal by remember { mutableStateOf<SongEntity?>(null) }
+    var songForRingtone by remember { mutableStateOf<SongEntity?>(null) }
     var selectedCategoryGlobal by rememberSaveable { mutableStateOf("All") }
     var selectedAlbumForDetailGlobal by remember { mutableStateOf<AlbumItem?>(null) }
     var selectedFolderForDetailGlobal by remember { mutableStateOf<FolderItem?>(null) }
@@ -378,6 +377,9 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
             }
         }
     }
+
+    // Home keeps its own order, so sorting the library does not reshuffle it
+    val newestSongs = remember(allSongs) { allSongs.sortedByDescending { it.id } }
 
     val sortedAllFavorites = remember(sortedAllSongs) {
         sortedAllSongs.filter { it.isFavorite }
@@ -484,61 +486,33 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
         } else {
             permissionLauncher.launch(permissions)
         }
-        // Restore last played track via ViewModel
-        viewModel.loadLastPlayedTrack()
     }
 
-    // True after one refusal. False before the first ask, and again once Android blocks its pop-up
-    fun canExplainPhonePermission() =
-        (context as? ComponentActivity)?.shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) == true
-
-    // Pausing for a silent or vibrating phone needs the Phone permission, so explain it first
-    var showPhonePermissionDialog by remember { mutableStateOf(false) }
-    var openAppSettingsIfBlocked by remember { mutableStateOf(false) }
-    val phonePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        // After two refusals Android no longer shows its pop-up, so only the phone's settings can allow it
-        if (!granted && openAppSettingsIfBlocked && !canExplainPhonePermission()) {
-            context.startActivity(
-                Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null)
-                )
+    // Android asks the user before an app changes a file it didn't create
+    val fileAccessRequest by viewModel.fileAccessRequest.collectAsStateWithLifecycle()
+    val fileConsentLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result -> viewModel.onFileAccessResult(result.resultCode == android.app.Activity.RESULT_OK) }
+    val storageWriteLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> viewModel.onFileAccessResult(granted) }
+    LaunchedEffect(fileAccessRequest) {
+        val request = fileAccessRequest ?: return@LaunchedEffect
+        viewModel.onFileAccessRequestShown()
+        when (request) {
+            is FileAccess.Consent -> fileConsentLauncher.launch(
+                androidx.activity.result.IntentSenderRequest.Builder(request.sender).build()
             )
-        } else if (!granted) {
-            Toast.makeText(context, "Fluidica needs the Phone permission to pause for silent calls.", Toast.LENGTH_LONG).show()
-        }
-        openAppSettingsIfBlocked = false
-    }
-    LaunchedEffect(playbackState is PlaybackState.Playing) {
-        if (playbackState is PlaybackState.Playing && viewModel.shouldExplainPhonePermission()) {
-            showPhonePermissionDialog = true
+            FileAccess.StoragePermission -> storageWriteLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
-    if (showPhonePermissionDialog) {
-        AlertDialog(
-            onDismissRequest = { showPhonePermissionDialog = false },
-            title = { Text("Pause when your phone rings?") },
-            text = {
-                Text(
-                    "Android will ask to let Fluidica \"make and manage phone calls\". " +
-                        "Fluidica only checks whether your phone is ringing. It never makes calls or sees numbers."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showPhonePermissionDialog = false
-                        phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
-                    }
-                ) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPhonePermissionDialog = false }) { Text("Not now") }
-            }
-        )
-    }
+
+    val backupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let { viewModel.backUpPlaylists(it) } }
+    val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.restorePlaylists(it) } }
 
     CompositionLocalProvider(LocalContext provides context) {
         LiquidGlassBackground {
@@ -553,6 +527,9 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                         keyboardController?.hide()
                     }
             ) {
+                // Each page keeps its filter and scroll position, so closing Settings returns to the same spot
+                val pageStates = rememberSaveableStateHolder()
+
                 // 1. Main Navigation and Tab Content Column
                 val activeContentTab = when (selectedTab) {
                     MusicTab.HOME, MusicTab.SEARCH, MusicTab.LIBRARY, MusicTab.SETTINGS -> selectedTab
@@ -571,76 +548,89 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                             .weight(1f)
                     ) {
                         Crossfade(targetState = activeContentTab, label = "TabCrossfade") { tab ->
-                            val isPlaybackPlaying = playbackState is PlaybackState.Playing
-                            when (tab) {
-                                MusicTab.HOME -> HomeTab(
-                                    viewModel = viewModel,
-                                    songs = sortedAllSongs,
-                                    favoriteSongs = sortedAllFavorites,
-                                    activeSong = activeSong,
-                                    isPlaybackPlaying = isPlaybackPlaying,
-                                    onMoreClick = { song ->
-                                        songForBottomSheet = song
-                                        showBottomSheet = true
-                                    },
-                                    onScanClick = { requestPermissionAndScan() },
-                                    modifier = Modifier.nestedScroll(nestedScrollConnection)
-                                )
-                                MusicTab.SEARCH -> SearchTab(
-                                    viewModel = viewModel,
-                                    allSongs = sortedAllSongs,
-                                    filteredSongs = sortedSongs,
-                                    activeSong = activeSong,
-                                    isPlaybackPlaying = isPlaybackPlaying,
-                                    onMoreClick = { song ->
-                                        songForBottomSheet = song
-                                        showBottomSheet = true
-                                    },
-                                    modifier = Modifier.nestedScroll(nestedScrollConnection)
-                                )
-                                MusicTab.LIBRARY -> LibraryTab(
-                                    viewModel = viewModel,
-                                    songs = sortedAllSongs,
-                                    favoriteSongs = sortedAllFavorites,
-                                    activeSong = activeSong,
-                                    isPlaybackPlaying = isPlaybackPlaying,
-                                    onAlbumSelected = { album ->
-                                        selectedAlbumForDetailGlobal = album
-                                    },
-                                    onMoreClick = { song ->
-                                        songForBottomSheet = song
-                                        showBottomSheet = true
-                                    },
-                                    onScanClick = { requestPermissionAndScan() },
-                                    modifier = Modifier.nestedScroll(nestedScrollConnection)
-                                )
-                                MusicTab.SETTINGS -> {
-                                    BackHandler {
-                                        viewModel.goBackFromSettings()
-                                    }
-                                    SettingsTab(
+                            val page: @Composable () -> Unit = {
+                                val isPlaybackPlaying = playbackState is PlaybackState.Playing
+                                when (tab) {
+                                    MusicTab.HOME -> HomeTab(
                                         viewModel = viewModel,
+                                        songs = sortedAllSongs,
+                                        favoriteSongs = sortedAllFavorites,
+                                        activeSong = activeSong,
+                                        isPlaybackPlaying = isPlaybackPlaying,
+                                        onMoreClick = { song ->
+                                            songForBottomSheet = song
+                                            showBottomSheet = true
+                                        },
                                         onScanClick = { requestPermissionAndScan() },
-                                        onRequestPhonePermission = {
-                                            openAppSettingsIfBlocked = !canExplainPhonePermission()
-                                            phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                        modifier = Modifier.nestedScroll(nestedScrollConnection)
+                                    )
+                                    MusicTab.SEARCH -> SearchTab(
+                                        viewModel = viewModel,
+                                        allSongs = sortedAllSongs,
+                                        filteredSongs = sortedSongs,
+                                        activeSong = activeSong,
+                                        isPlaybackPlaying = isPlaybackPlaying,
+                                        onMoreClick = { song ->
+                                            songForBottomSheet = song
+                                            showBottomSheet = true
                                         },
                                         modifier = Modifier.nestedScroll(nestedScrollConnection)
                                     )
+                                    MusicTab.LIBRARY -> LibraryTab(
+                                        viewModel = viewModel,
+                                        songs = sortedAllSongs,
+                                        favoriteSongs = sortedAllFavorites,
+                                        activeSong = activeSong,
+                                        isPlaybackPlaying = isPlaybackPlaying,
+                                        onAlbumSelected = { album ->
+                                            selectedAlbumForDetailGlobal = album
+                                        },
+                                        onFolderSelected = { folder -> selectedFolderForDetailGlobal = folder },
+                                        onSortClick = { showSortDialog = true },
+                                        onMoreClick = { song ->
+                                            songForBottomSheet = song
+                                            showBottomSheet = true
+                                        },
+                                        onScanClick = { requestPermissionAndScan() },
+                                        modifier = Modifier.nestedScroll(nestedScrollConnection)
+                                    )
+                                    MusicTab.SETTINGS -> {
+                                        BackHandler {
+                                            viewModel.goBackFromSettings()
+                                        }
+                                        SettingsTab(
+                                            viewModel = viewModel,
+                                            onScanClick = { requestPermissionAndScan() },
+                                            onBackUpPlaylists = {
+                                                val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                                backupLauncher.launch("fluidica-playlists-$date.json")
+                                            },
+                                            onRestorePlaylists = {
+                                                // Some file apps don't label backups as JSON, so text and unknown files are allowed too
+                                                restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                                            },
+                                            modifier = Modifier.nestedScroll(nestedScrollConnection)
+                                        )
+                                    }
+                                    else -> HomeTab(
+                                        viewModel = viewModel,
+                                        songs = newestSongs,
+                                        favoriteSongs = sortedAllFavorites,
+                                        activeSong = activeSong,
+                                        isPlaybackPlaying = isPlaybackPlaying,
+                                        onMoreClick = { song ->
+                                            songForBottomSheet = song
+                                            showBottomSheet = true
+                                        },
+                                        onScanClick = { requestPermissionAndScan() },
+                                        modifier = Modifier.nestedScroll(nestedScrollConnection)
+                                    )
                                 }
-                                else -> HomeTab(
-                                    viewModel = viewModel,
-                                    songs = sortedAllSongs,
-                                    favoriteSongs = sortedAllFavorites,
-                                    activeSong = activeSong,
-                                    isPlaybackPlaying = isPlaybackPlaying,
-                                    onMoreClick = { song ->
-                                        songForBottomSheet = song
-                                        showBottomSheet = true
-                                    },
-                                    onScanClick = { requestPermissionAndScan() },
-                                    modifier = Modifier.nestedScroll(nestedScrollConnection)
-                                )
+                            }
+                            if (tab == MusicTab.SETTINGS) {
+                                page()
+                            } else {
+                                pageStates.SaveableStateProvider(tab.name) { page() }
                             }
                         }
                     }
@@ -830,10 +820,10 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                             activeSongId = activeSong?.id,
                             isPlaying = playbackState is PlaybackState.Playing,
                             onDismiss = { selectedFolderForDetailGlobal = null },
-                            onPlaySong = { song -> viewModel.playSong(song, liveFolder.songs, "PLAYING FROM FOLDER: ${liveFolder.path.substringAfterLast('/', liveFolder.path)}") },
+                            onPlaySong = { song -> viewModel.playSong(song, liveFolder.songs, "PLAYING FROM FOLDER: ${liveFolder.name}") },
                             onPlayAll = {
                                 liveFolder.songs.firstOrNull()?.let { firstSong ->
-                                    viewModel.playSong(firstSong, liveFolder.songs, "PLAYING FROM FOLDER: ${liveFolder.path.substringAfterLast('/', liveFolder.path)}")
+                                    viewModel.playSong(firstSong, liveFolder.songs, "PLAYING FROM FOLDER: ${liveFolder.name}")
                                 }
                             },
                             onFavoriteToggle = { viewModel.toggleFavorite(it) },
@@ -927,6 +917,14 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                         onShowAddToPlaylist = { song ->
                             songToAddToPlaylistGlobal = song
                             showAddToPlaylistDialogGlobal = true
+                        },
+                        onEditInfo = { song ->
+                            songToEditGlobal = song
+                            showEditSongInfoDialogGlobal = true
+                        },
+                        onMakeRingtone = { song ->
+                            viewModel.pause()
+                            songForRingtone = song
                         }
                     )
                 }
@@ -941,16 +939,27 @@ fun MusicAppScreen(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
                     )
                 }
 
+                songForRingtone?.let { song ->
+                    com.example.ui.RingtoneMakerScreen(
+                        song = song,
+                        // Start from the part that was just playing
+                        startAtMs = if (activeSong?.id == song.id) viewModel.currentPosition.value else 0L,
+                        onClose = { songForRingtone = null }
+                    )
+                }
+
                 // Global Edit Song Info Dialog
                 if (showEditSongInfoDialogGlobal && songToEditGlobal != null) {
+                    val songToEdit = songToEditGlobal!!
                     EditSongInfoDialog(
-                        song = songToEditGlobal!!,
+                        song = songToEdit,
+                        readFileTags = { viewModel.readFileTags(songToEdit) },
                         onDismiss = {
                             showEditSongInfoDialogGlobal = false
                             songToEditGlobal = null
                         },
-                        onConfirm = { updatedSong ->
-                            viewModel.updateSong(updatedSong)
+                        onSave = { fileTags, tags ->
+                            viewModel.saveSongTags(songToEdit, fileTags, tags)
                             showEditSongInfoDialogGlobal = false
                             songToEditGlobal = null
                         }
@@ -2102,12 +2111,12 @@ fun DevicePickerBottomSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerQueueBottomSheet(
     viewModel: MusicViewModel,
     onDismiss: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val currentIndex by viewModel.currentIndex.collectAsStateWithLifecycle()
     val sleepTimer by viewModel.sleepTimer.collectAsStateWithLifecycle()
@@ -2130,261 +2139,224 @@ fun PlayerQueueBottomSheet(
         }
     }
 
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = FluidicaTheme.colors.surface.copy(alpha = 0.98f),
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                ),
-            contentAlignment = Alignment.BottomCenter
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
         ) {
-            Card(
+            Text(
+                text = "Play Queue",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.85f)
-                    .clickable(enabled = false, onClick = {})
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.85f else 0.7f),
-                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                    ),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = FluidicaTheme.colors.surface.copy(alpha = 0.98f)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 16.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 12.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 20.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(vertical = 12.dp)
-                            .width(36.dp)
-                            .height(4.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(100)
-                            )
-                    )
-
+                item {
                     Text(
-                        text = "Play Queue",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(bottom = 12.dp)
+                        text = "Now Playing",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
                     )
+                }
 
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 20.dp)
-                    ) {
-                        item {
-                            Text(
-                                text = "Now Playing",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                if (currentSong != null) {
+                    item {
+                        FluidicaSongRow(
+                            song = currentSong,
+                            isActive = true,
+                            isPlaying = viewModel.playbackState.collectAsStateWithLifecycle().value is PlaybackState.Playing,
+                            onClick = {},
+                            onFavoriteClick = { viewModel.toggleFavorite(currentSong.id) },
+                            onMoreClick = {},
+                            horizontalPadding = 0.dp
+                        )
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = if (isShuffleEnabled) "Shuffling from:" else "Next In Queue",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+
+                if (upcomingSongs.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No upcoming tracks in queue",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    }
+                } else {
+                    itemsIndexed(upcomingSongs) { relIndex, song ->
+                        val actualIndex = currentIndex + 1 + relIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GlassmorphicAlbumArt(
+                                albumId = song.albumId,
+                                isDemo = song.isDemo,
+                                isPlaying = false,
+                                cornerRadius = 8.dp,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                             )
-                        }
-
-                        if (currentSong != null) {
-                            item {
-                                FluidicaSongRow(
-                                    song = currentSong,
-                                    isActive = true,
-                                    isPlaying = viewModel.playbackState.collectAsStateWithLifecycle().value is PlaybackState.Playing,
-                                    onClick = {},
-                                    onFavoriteClick = { viewModel.toggleFavorite(currentSong.id) },
-                                    onMoreClick = {},
-                                    horizontalPadding = 0.dp
-                                )
-                            }
-                        }
-
-                        item {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = if (isShuffleEnabled) "Shuffling from:" else "Next In Queue",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        }
-
-                        if (upcomingSongs.isEmpty()) {
-                            item {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "No upcoming tracks in queue",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 16.dp)
+                                    text = song.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${song.artist} · ${song.album}",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        } else {
-                            itemsIndexed(upcomingSongs) { relIndex, song ->
-                                val actualIndex = currentIndex + 1 + relIndex
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    GlassmorphicAlbumArt(
-                                        albumId = song.albumId,
-                                        isDemo = song.isDemo,
-                                        isPlaying = false,
-                                        cornerRadius = 8.dp,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = song.title,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${song.artist} · ${song.album}",
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (relIndex > 0) {
-                                            IconButton(
-                                                onClick = {
-                                                    viewModel.moveQueueItem(actualIndex, actualIndex - 1)
-                                                },
-                                                modifier = Modifier.size(36.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ArrowUpward,
-                                                    contentDescription = "Move Up",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                        if (relIndex < upcomingSongs.lastIndex) {
-                                            IconButton(
-                                                onClick = {
-                                                    viewModel.moveQueueItem(actualIndex, actualIndex + 1)
-                                                },
-                                                modifier = Modifier.size(36.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ArrowDownward,
-                                                    contentDescription = "Move Down",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                viewModel.removeFromQueue(actualIndex)
-                                            },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Remove from Queue",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (relIndex > 0) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.moveQueueItem(actualIndex, actualIndex - 1)
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowUpward,
+                                            contentDescription = "Move Up",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
+                                }
+                                if (relIndex < upcomingSongs.lastIndex) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.moveQueueItem(actualIndex, actualIndex + 1)
+                                        },
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDownward,
+                                            contentDescription = "Move Down",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        viewModel.removeFromQueue(actualIndex)
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Remove from Queue",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
                     }
+                }
+            }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Button(
-                            onClick = { viewModel.toggleShuffle() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                contentColor = if (isShuffleEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = RoundedCornerShape(FluidicaRadius.Base),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Shuffle,
-                                    contentDescription = "Shuffle",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isShuffleEnabled) "Shuffle On" else "Shuffle Off",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                        }
-
-                        var showTimerSubMenu by remember { mutableStateOf(false) }
-                        Button(
-                            onClick = { showTimerSubMenu = !showTimerSubMenu },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (sleepTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                contentColor = if (sleepTimer != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = RoundedCornerShape(FluidicaRadius.Base),
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.Timer,
-                                    contentDescription = "Timer",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = sleepTimer?.label() ?: "Sleep Timer",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                        }
-
-                        SleepTimerMenu(
-                            expanded = showTimerSubMenu,
-                            onDismiss = { showTimerSubMenu = false },
-                            onSelect = { viewModel.setSleepTimer(it) },
-                            modifier = Modifier.background(FluidicaTheme.colors.surface)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Button(
+                    onClick = { viewModel.toggleShuffle() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        contentColor = if (isShuffleEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    ),
+                    shape = RoundedCornerShape(FluidicaRadius.Base),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = "Shuffle",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isShuffleEnabled) "Shuffle On" else "Shuffle Off",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
+
+                var showTimerSubMenu by remember { mutableStateOf(false) }
+                Button(
+                    onClick = { showTimerSubMenu = !showTimerSubMenu },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (sleepTimer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        contentColor = if (sleepTimer != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    ),
+                    shape = RoundedCornerShape(FluidicaRadius.Base),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Timer,
+                            contentDescription = "Timer",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = sleepTimer?.label() ?: "Sleep Timer",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+
+                SleepTimerMenu(
+                    expanded = showTimerSubMenu,
+                    onDismiss = { showTimerSubMenu = false },
+                    onSelect = { viewModel.setSleepTimer(it) },
+                    modifier = Modifier.background(FluidicaTheme.colors.surface)
+                )
             }
         }
     }
@@ -2393,12 +2365,41 @@ fun PlayerQueueBottomSheet(
 @Composable
 fun EditSongInfoDialog(
     song: SongEntity,
+    readFileTags: suspend () -> SongTags?,
     onDismiss: () -> Unit,
-    onConfirm: (SongEntity) -> Unit
+    onSave: (fileTags: SongTags?, tags: SongTags) -> Unit
 ) {
-    var title by remember { mutableStateOf(song.title) }
-    var artist by remember { mutableStateOf(song.artist) }
-    var album by remember { mutableStateOf(song.album) }
+    var tags by remember(song.id) {
+        mutableStateOf(SongTags(title = song.title, artist = song.artist, album = song.album, genre = song.genre.orEmpty()))
+    }
+    var fileTags by remember(song.id) { mutableStateOf<SongTags?>(null) }
+    var isReading by remember(song.id) { mutableStateOf(true) }
+
+    LaunchedEffect(song.id) {
+        fileTags = readFileTags()?.also {
+            tags = tags.copy(albumArtist = it.albumArtist, genre = it.genre, year = it.year, track = it.track)
+        }
+        isReading = false
+    }
+
+    @Composable
+    fun Field(label: String, value: String, isNumber: Boolean = false, onChange: (String) -> Unit) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
+            singleLine = true,
+            enabled = !isReading,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = if (isNumber) {
+                    androidx.compose.ui.text.input.KeyboardType.Number
+                } else {
+                    androidx.compose.ui.text.input.KeyboardType.Text
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2412,37 +2413,34 @@ fun EditSongInfoDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = when {
+                        isReading -> "Reading the file..."
+                        fileTags != null -> "Changes are saved to the song's file."
+                        else -> "This file's details can't be changed, so edits only show in Fluidica."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = artist,
-                    onValueChange = { artist = it },
-                    label = { Text("Artist") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = album,
-                    onValueChange = { album = it },
-                    label = { Text("Album") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Field("Title", tags.title) { tags = tags.copy(title = it) }
+                Field("Artist", tags.artist) { tags = tags.copy(artist = it) }
+                Field("Album", tags.album) { tags = tags.copy(album = it) }
+                if (fileTags != null) {
+                    Field("Album artist", tags.albumArtist) { tags = tags.copy(albumArtist = it) }
+                    Field("Genre", tags.genre) { tags = tags.copy(genre = it) }
+                    Field("Year", tags.year, isNumber = true) { tags = tags.copy(year = it) }
+                    Field("Track number", tags.track, isNumber = true) { tags = tags.copy(track = it) }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    onConfirm(song.copy(title = title, artist = artist, album = album))
-                }
+                onClick = { onSave(fileTags, tags) },
+                enabled = !isReading && tags.title.isNotBlank()
             ) {
                 Text("Save")
             }
@@ -2475,34 +2473,13 @@ fun SongSortDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SongSortOption(
-                    title = "Date Added",
-                    isSelected = activeSort == SongSortOrder.DATE_ADDED,
-                    onClick = {
-                        onSortSelect(SongSortOrder.DATE_ADDED)
-                    }
-                )
-                SongSortOption(
-                    title = "Name (A–Z)",
-                    isSelected = activeSort == SongSortOrder.NAME,
-                    onClick = {
-                        onSortSelect(SongSortOrder.NAME)
-                    }
-                )
-                SongSortOption(
-                    title = "Artist",
-                    isSelected = activeSort == SongSortOrder.ARTIST,
-                    onClick = {
-                        onSortSelect(SongSortOrder.ARTIST)
-                    }
-                )
-                SongSortOption(
-                    title = "Times Played",
-                    isSelected = activeSort == SongSortOrder.PLAY_COUNT,
-                    onClick = {
-                        onSortSelect(SongSortOrder.PLAY_COUNT)
-                    }
-                )
+                SongSortOrder.entries.forEach { order ->
+                    SongSortOption(
+                        title = order.label,
+                        isSelected = activeSort == order,
+                        onClick = { onSortSelect(order) }
+                    )
+                }
             }
         },
         confirmButton = {

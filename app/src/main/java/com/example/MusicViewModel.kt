@@ -5,6 +5,8 @@ import android.os.Vibrator
 import android.os.VibrationEffect
 import android.os.Build
 import android.content.Context
+import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,8 +22,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -58,11 +62,11 @@ enum class HapticStrength {
     SELECTION
 }
 
-enum class SongSortOrder {
-    DATE_ADDED,
-    NAME,
-    ARTIST,
-    PLAY_COUNT
+enum class SongSortOrder(val label: String) {
+    DATE_ADDED("Date added"),
+    NAME("Name (A–Z)"),
+    ARTIST("Artist"),
+    PLAY_COUNT("Times played")
 }
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -115,7 +119,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             application,
             AppDatabase::class.java,
             "liquid_music_db"
-        ).addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+        ).addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
          .fallbackToDestructiveMigration().build()
     }
 
@@ -126,6 +130,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val audioPlayerManager: AudioPlayerManager by lazy {
         AudioPlayerManager(application)
     }
+
+    private val queueStore = QueueStore(application)
+    private val songFileEditor = SongFileEditor(application)
 
     private val welcomeStore = WelcomeStore(application)
     private val _welcomeScreen = MutableStateFlow(
@@ -671,11 +678,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         // Initialize the built-in demo songs so the app is immediately usable
         viewModelScope.launch {
             repository.initializeDemoSongs()
+            restoreQueue()
+            viewModelScope.launch { keepQueueSaved() }
+            viewModelScope.launch { keepPositionSaved() }
             // Observe the playback state to auto-sync the playlist for the audio player
             songs.collect { songList ->
-                // Keep the audio player updated with the current playlist only if queue is empty
-                if (songList.isNotEmpty() && audioPlayerManager.queue.value.isEmpty()) {
-                    val activeState = playbackState.value
+                // Fill the queue if it is empty, or if nothing in it can be seen in the library any more
+                val activeState = playbackState.value
+                val libraryIds = songList.mapTo(HashSet()) { it.id }
+                val isQueueStale = activeState is PlaybackState.Idle &&
+                    audioPlayerManager.queue.value.none { it.id in libraryIds }
+                if (songList.isNotEmpty() && (audioPlayerManager.queue.value.isEmpty() || isQueueStale)) {
                     val currentSongId = when (activeState) {
                         is PlaybackState.Playing -> activeState.song.id
                         is PlaybackState.Paused -> activeState.song.id
@@ -745,16 +758,46 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadLastPlayedTrack() {
-        viewModelScope.launch {
-            val recentStr = prefs.getString("recently_played_ids", "") ?: ""
-            val list = if (recentStr.isEmpty()) emptyList() else recentStr.split(",").mapNotNull { it.toLongOrNull() }
-            if (list.isNotEmpty()) {
-                val lastId = list.first()
-                val song = repository.getSongById(lastId)
-                if (song != null && playbackState.value is PlaybackState.Idle) {
-                    audioPlayerManager.setInitialSong(song)
-                }
+    private suspend fun restoreQueue() {
+        val library = repository.allSongsFlow.first()
+        val restored = queueStore.load()?.restoreFrom(library)
+        if (restored != null) {
+            _playbackSource.value = restored.source
+            audioPlayerManager.restoreQueue(restored)
+            return
+        }
+        // No saved queue yet, as after updating from an older version
+        val lastId = recentlyPlayedIds.value.firstOrNull() ?: return
+        library.find { it.id == lastId }?.let { audioPlayerManager.setInitialSong(it) }
+    }
+
+    private suspend fun keepQueueSaved() {
+        combine<Any, Unit>(
+            queue, currentIndex, isShuffleEnabled, repeatMode, playbackSource, recentlyPlayedIds
+        ) { }.collectLatest {
+            // The queue and index change one after the other, so wait until both are in
+            delay(300)
+            if (recentlyPlayedIds.value.isEmpty()) return@collectLatest
+            queueStore.save(
+                SavedQueue(
+                    songIds = queue.value.map { it.id },
+                    unshuffledIds = audioPlayerManager.unshuffledQueue.map { it.id },
+                    index = currentIndex.value,
+                    positionMs = currentPosition.value,
+                    isShuffled = isShuffleEnabled.value,
+                    repeatMode = repeatMode.value,
+                    source = playbackSource.value
+                )
+            )
+        }
+    }
+
+    private suspend fun keepPositionSaved() {
+        playbackState.collectLatest { state ->
+            if (state is PlaybackState.Paused) queueStore.savePosition(currentPosition.value)
+            while (state is PlaybackState.Playing) {
+                delay(5000)
+                queueStore.savePosition(currentPosition.value)
             }
         }
     }
@@ -789,6 +832,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Returns false if the new name is empty or another playlist already has it. */
+    fun renamePlaylist(oldName: String, newName: String): Boolean {
+        val name = newName.trim()
+        val currentMap = _customPlaylists.value
+        val songIds = currentMap[oldName] ?: return false
+        if (name == oldName) return true
+        if (name.isEmpty() || currentMap.keys.any { it != oldName && it.equals(name, ignoreCase = true) }) return false
+
+        val newMap = currentMap - oldName + (name to songIds)
+        prefs.edit()
+            .putStringSet("custom_playlist_names", newMap.keys.toSet())
+            .putString("playlist_ids_$name", songIds.joinToString(","))
+            .remove("playlist_ids_$oldName")
+            .apply()
+        _customPlaylists.value = newMap
+        return true
+    }
+
+    /** Deletes the playlist only. Its songs stay in the library. */
+    fun deletePlaylist(name: String) {
+        val newMap = _customPlaylists.value - name
+        prefs.edit()
+            .putStringSet("custom_playlist_names", newMap.keys.toSet())
+            .remove("playlist_ids_$name")
+            .apply()
+        _customPlaylists.value = newMap
+    }
+
     fun addSongToPlaylist(playlistName: String, songId: Long) {
         val currentMap = _customPlaylists.value.toMutableMap()
         val currentList = currentMap[playlistName]?.toMutableList() ?: mutableListOf()
@@ -810,68 +881,54 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportPlaylists(context: android.content.Context) {
-        try {
-            val playlists = _customPlaylists.value
-            val allSongs = songs.value
-            val songMap = allSongs.associateBy { it.id }
-
-            val sb = java.lang.StringBuilder()
-            sb.append("{\n  \"playlists\": [\n")
-            
-            val playlistEntries = playlists.entries.toList()
-            for (i in playlistEntries.indices) {
-                val entry = playlistEntries[i]
-                val playlistName = entry.key
-                val songIds = entry.value
-                
-                sb.append("    {\n")
-                sb.append("      \"name\": \"${playlistName.escapeJson()}\",\n")
-                sb.append("      \"tracks\": [\n")
-                
-                val tracks = songIds.mapNotNull { songMap[it] }
-                for (j in tracks.indices) {
-                    val track = tracks[j]
-                    sb.append("        {\n")
-                    sb.append("          \"title\": \"${track.title.escapeJson()}\",\n")
-                    sb.append("          \"artist\": \"${track.artist.escapeJson()}\",\n")
-                    sb.append("          \"album\": \"${track.album.escapeJson()}\",\n")
-                    sb.append("          \"duration\": \"${track.durationText.escapeJson()}\"\n")
-                    sb.append("        }")
-                    if (j < tracks.size - 1) sb.append(",")
-                    sb.append("\n")
+    fun backUpPlaylists(uri: Uri) {
+        viewModelScope.launch {
+            val message = try {
+                val json = PlaylistBackup.write(_customPlaylists.value, repository.allSongsFlow.first())
+                withContext(Dispatchers.IO) {
+                    val output = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                        ?: throw java.io.IOException("No access to the file")
+                    output.use { it.write(json.toByteArray()) }
                 }
-                sb.append("      ]\n")
-                sb.append("    }")
-                if (i < playlistEntries.size - 1) sb.append(",")
-                sb.append("\n")
+                "Playlists backed up."
+            } catch (e: Exception) {
+                Log.e("MusicViewModel", "Backup failed", e)
+                "Couldn't save the backup. Try another folder."
             }
-            sb.append("  ]\n}")
-
-            val jsonString = sb.toString()
-
-            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(android.content.Intent.EXTRA_SUBJECT, "Exported Playlists")
-                putExtra(android.content.Intent.EXTRA_TEXT, jsonString)
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            
-            val chooserIntent = android.content.Intent.createChooser(intent, "Export Playlists JSON").apply {
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooserIntent)
-        } catch (e: java.lang.Exception) {
-            android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun String.escapeJson(): String {
-        return this.replace("\\", "\\\\")
-                   .replace("\"", "\\\"")
-                   .replace("\n", "\\n")
-                   .replace("\r", "\\r")
-                   .replace("\t", "\\t")
+    /** Adds to what is already here. Nothing is removed from existing playlists. */
+    fun restorePlaylists(uri: Uri) {
+        viewModelScope.launch {
+            val message = try {
+                val text = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                }
+                val backup = text?.let { PlaylistBackup.read(it) }
+                if (backup == null) {
+                    "This isn't a Fluidica backup file."
+                } else {
+                    val found = PlaylistBackup.match(backup, repository.allSongsFlow.first())
+                    addPlaylists(found.playlists)
+                    repository.likeSongs(found.likedIds)
+                    found.summary()
+                }
+            } catch (e: Exception) {
+                Log.e("MusicViewModel", "Restore failed", e)
+                "Couldn't open the backup file."
+            }
+            Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun addPlaylists(restored: Map<String, List<Long>>) {
+        val merged = PlaylistBackup.merge(_customPlaylists.value, restored)
+        val editor = prefs.edit().putStringSet("custom_playlist_names", merged.keys.toSet())
+        merged.forEach { (name, songIds) -> editor.putString("playlist_ids_$name", songIds.joinToString(",")) }
+        editor.apply()
+        _customPlaylists.value = merged
     }
 
     fun selectTab(tab: MusicTab) {
@@ -980,6 +1037,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         audioPlayerManager.togglePlayPause()
     }
 
+    fun pause() {
+        audioPlayerManager.pause()
+    }
+
     fun playNext() {
         triggerHaptic(HapticStrength.LIGHT)
         audioPlayerManager.playNext()
@@ -1007,19 +1068,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleRepeatMode() {
         triggerHaptic(HapticStrength.MEDIUM)
         audioPlayerManager.toggleRepeatMode()
-    }
-
-    val hasPhonePermission: StateFlow<Boolean> = audioPlayerManager.hasPhonePermission
-
-    fun watchForCalls() {
-        audioPlayerManager.watchForCalls()
-    }
-
-    /** True once, so the Phone permission is explained the first time music plays. */
-    fun shouldExplainPhonePermission(): Boolean {
-        if (hasPhonePermission.value || prefs.getBoolean("phone_permission_explained", false)) return false
-        prefs.edit().putBoolean("phone_permission_explained", true).apply()
-        return true
     }
 
     /** Finishes and says how it went, even if the form is closed meanwhile. */
@@ -1077,10 +1125,91 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateSong(song: SongEntity) {
+    private class PendingTagEdit(val song: SongEntity, val tags: SongTags, val changes: Map<String, String>)
+
+    // Kept while Android asks the user whether Fluidica may change the file
+    private var pendingTagEdit: PendingTagEdit? = null
+    private val _fileAccessRequest = MutableStateFlow<FileAccess?>(null)
+    val fileAccessRequest: StateFlow<FileAccess?> = _fileAccessRequest.asStateFlow()
+
+    fun onFileAccessRequestShown() {
+        _fileAccessRequest.value = null
+    }
+
+    fun onFileAccessResult(isGranted: Boolean) {
+        val edit = pendingTagEdit ?: return
+        pendingTagEdit = null
         viewModelScope.launch {
-            repository.updateSong(song)
+            if (isGranted) {
+                writeTags(edit, canAsk = false)
+            } else {
+                saveInLibrary(edit, isInFile = false)
+                showMessage("Saved in Fluidica only. The file wasn't changed.")
+            }
         }
+    }
+
+    /** Null if the song has no file whose details can be edited. */
+    suspend fun readFileTags(song: SongEntity): SongTags? = songFileEditor.read(song)
+
+    /** Saves the details to the audio file and to the library. */
+    fun saveSongTags(song: SongEntity, fileTags: SongTags?, tags: SongTags) {
+        viewModelScope.launch {
+            val changes = fileTags?.let { SongTags.changes(it, song, tags) }.orEmpty()
+            val edit = PendingTagEdit(song, tags, changes)
+            if (changes.isEmpty()) {
+                saveInLibrary(edit, isInFile = fileTags != null && tags == fileTags)
+            } else {
+                writeTags(edit, canAsk = true)
+            }
+        }
+    }
+
+    private suspend fun writeTags(edit: PendingTagEdit, canAsk: Boolean) {
+        var wasPlaying = false
+        val result = songFileEditor.write(edit.song, edit.changes) {
+            wasPlaying = audioPlayerManager.releaseFile(edit.song.id)
+        }
+        when (result) {
+            is SongFileEditor.Result.NeedsAccess -> if (canAsk) {
+                pendingTagEdit = edit
+                _fileAccessRequest.value = result.access
+            } else {
+                saveInLibrary(edit, isInFile = false)
+                showMessage("Saved in Fluidica only. Android didn't allow changing the file.")
+            }
+            SongFileEditor.Result.Saved -> {
+                saveInLibrary(edit, isInFile = false)
+                showMessage("Saved to the song's file.")
+            }
+            SongFileEditor.Result.Failed -> {
+                saveInLibrary(edit, isInFile = false)
+                showMessage("Saved in Fluidica only. This file couldn't be changed.")
+            }
+        }
+        if (wasPlaying) audioPlayerManager.resume()
+        // Once Android shows the same details, scans can read them from the file again
+        if (result == SongFileEditor.Result.Saved && songFileEditor.isIndexed(edit.song, edit.tags)) {
+            saveInLibrary(edit, isInFile = true)
+        }
+    }
+
+    private suspend fun saveInLibrary(edit: PendingTagEdit, isInFile: Boolean) {
+        val current = repository.getSongById(edit.song.id) ?: return
+        val updated = current.copy(
+            title = edit.tags.title.trim().ifEmpty { current.title },
+            artist = edit.tags.artist.trim().ifEmpty { current.artist },
+            album = edit.tags.album.trim().ifEmpty { current.album },
+            genre = edit.tags.genre.trim().ifEmpty { current.genre }
+        )
+        val saved = updated.copy(isEdited = !isInFile && (current.isEdited || updated != current))
+        if (saved == current) return
+        repository.updateSong(saved)
+        audioPlayerManager.updateSongDetails(saved)
+    }
+
+    private fun showMessage(message: String) {
+        Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
     }
 
     private fun loadLyrics(song: SongEntity) {

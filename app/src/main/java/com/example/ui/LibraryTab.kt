@@ -26,11 +26,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Link
@@ -97,6 +99,7 @@ private enum class LibraryFilter(val label: String) {
     SONGS("Songs"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
+    FOLDERS("Folders"),
     DOWNLOADED("Downloaded")
 }
 
@@ -120,12 +123,15 @@ fun LibraryTab(
     activeSong: SongEntity?,
     isPlaybackPlaying: Boolean = false,
     onAlbumSelected: (AlbumItem) -> Unit,
+    onFolderSelected: (FolderItem) -> Unit,
+    onSortClick: () -> Unit,
     onMoreClick: (SongEntity) -> Unit,
     onScanClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
     val downloadQueue by viewModel.downloadQueue.collectAsStateWithLifecycle()
+    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
 
     var selectedFilter by rememberSaveable { mutableStateOf(LibraryFilter.PLAYLISTS) }
     var showPlusMenuSheet by remember { mutableStateOf(false) }
@@ -133,6 +139,8 @@ fun LibraryTab(
     var newPlaylistName by remember { mutableStateOf("") }
     var selectedPlaylistForSheet by remember { mutableStateOf<LibraryPlaylistEntry?>(null) }
     var showAddTracksToPlaylistDialog by remember { mutableStateOf(false) }
+    var playlistToRename by remember { mutableStateOf<String?>(null) }
+    var playlistToDelete by remember { mutableStateOf<String?>(null) }
 
     val downloadedSongs = remember(songs) {
         songs.filter {
@@ -154,6 +162,8 @@ fun LibraryTab(
             .map { (name, artistSongs) -> ArtistItem(name = name, songs = artistSongs) }
             .sortedBy { it.name.lowercase(Locale.getDefault()) }
     }
+
+    val folders = remember(songs) { groupSongsByFolder(songs) }
 
     val albums = remember(songs) {
         songs.groupBy { it.album }
@@ -244,49 +254,29 @@ fun LibraryTab(
         contentPadding = PaddingValues(bottom = 16.dp),
         flingBehavior = rememberLiquidFlingBehavior()
     ) {
-        // 1. Header matching mockup: Accent Emblem + "Your Library" + Download + "+"
+        // 1. Title left; Download, Add and Settings right
         item(key = "library_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                    .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable { viewModel.selectTab(MusicTab.SETTINGS) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Text(
-                        text = "Your Library",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("library_header_title")
-                    )
-                }
+                Text(
+                    text = "Your Library",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("library_header_title")
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically
@@ -318,6 +308,8 @@ fun LibraryTab(
                             modifier = Modifier.size(26.dp)
                         )
                     }
+
+                    SettingsHeaderButton(onClick = { viewModel.selectTab(MusicTab.SETTINGS) })
                 }
             }
         }
@@ -393,6 +385,35 @@ fun LibraryTab(
                         )
                     }
                 } else {
+                    item(key = "library_songs_sort") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${songs.size} ${if (songs.size == 1) "song" else "songs"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = onSortClick,
+                                modifier = Modifier
+                                    .sizeIn(minHeight = 48.dp)
+                                    .testTag("library_sort_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "Sort by",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(sortOrder.label, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     items(
                         items = songs,
                         key = { "lib_song_${it.id}" }
@@ -432,6 +453,27 @@ fun LibraryTab(
                             artist = artist,
                             onClick = { viewModel.selectArtistForDetail(artist.name) }
                         )
+                    }
+                }
+            }
+
+            LibraryFilter.FOLDERS -> {
+                if (folders.isEmpty()) {
+                    item(key = "library_folders_empty") {
+                        LibraryEmptyStateCard(
+                            icon = Icons.Default.Folder,
+                            title = "No folders yet",
+                            subtitle = "Scan your phone to see your music by folder.",
+                            actionLabel = "Scan Audio",
+                            onActionClick = onScanClick
+                        )
+                    }
+                } else {
+                    items(
+                        items = folders,
+                        key = { "lib_folder_${it.path}" }
+                    ) { folder ->
+                        LibraryFolderRow(folder = folder, onClick = { onFolderSelected(folder) })
                     }
                 }
             }
@@ -716,6 +758,26 @@ fun LibraryTab(
                     }
                 }
 
+                if (playlist.isCustomPlaylist) {
+                    Row(modifier = Modifier.padding(horizontal = 4.dp)) {
+                        TextButton(
+                            onClick = { playlistToRename = playlist.title },
+                            modifier = Modifier.testTag("playlist_rename_button")
+                        ) {
+                            Text("Rename")
+                        }
+                        TextButton(
+                            onClick = { playlistToDelete = playlist.title },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier.testTag("playlist_delete_button")
+                        ) {
+                            Text("Delete")
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(6.dp))
 
                 if (playlist.songs.isEmpty()) {
@@ -764,6 +826,96 @@ fun LibraryTab(
                 }
             }
         }
+    }
+
+    playlistToRename?.let { oldName ->
+        var name by remember(oldName) { mutableStateOf(oldName) }
+        var nameTaken by remember(oldName) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { playlistToRename = null },
+            title = {
+                Text(
+                    text = "Rename Playlist",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        nameTaken = false
+                    },
+                    label = { Text("Playlist name") },
+                    singleLine = true,
+                    isError = nameTaken,
+                    supportingText = if (nameTaken) {
+                        { Text("You already have a playlist with this name.") }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("rename_playlist_name_input")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (viewModel.renamePlaylist(oldName, name)) {
+                            val newName = name.trim()
+                            selectedPlaylistForSheet = selectedPlaylistForSheet?.copy(
+                                id = "custom_$newName",
+                                title = newName
+                            )
+                            playlistToRename = null
+                        } else {
+                            nameTaken = true
+                        }
+                    },
+                    enabled = name.isNotBlank()
+                ) {
+                    Text("Rename", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistToRename = null }) {
+                    Text("Cancel")
+                }
+            },
+            shape = RoundedCornerShape(FluidicaRadius.Base)
+        )
+    }
+
+    playlistToDelete?.let { name ->
+        AlertDialog(
+            onDismissRequest = { playlistToDelete = null },
+            title = {
+                Text(
+                    text = "Delete \"$name\"?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            },
+            text = { Text("The songs stay in your library.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        playlistToDelete = null
+                        selectedPlaylistForSheet = null
+                        viewModel.deletePlaylist(name)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistToDelete = null }) {
+                    Text("Cancel")
+                }
+            },
+            shape = RoundedCornerShape(FluidicaRadius.Base)
+        )
     }
 
     // Add / Remove Songs picker dialog for a custom playlist
@@ -957,6 +1109,36 @@ private fun LibraryArtistRow(
         title = artist.name,
         subtitle = "Artist · ${artist.songs.size} ${if (artist.songs.size == 1) "track" else "tracks"}",
         testTag = "library_artist_${artist.name.lowercase(Locale.getDefault())}"
+    )
+}
+
+@Composable
+private fun LibraryFolderRow(
+    folder: FolderItem,
+    onClick: () -> Unit
+) {
+    val count = "${folder.songs.size} ${if (folder.songs.size == 1) "song" else "songs"}"
+    LibraryBorderlessRowShell(
+        onClick = onClick,
+        thumbnail = {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        },
+        title = folder.name,
+        subtitle = if (folder.location == folder.name) count else "$count · ${folder.location}",
+        testTag = "library_folder_${folder.name.lowercase(Locale.getDefault())}"
     )
 }
 

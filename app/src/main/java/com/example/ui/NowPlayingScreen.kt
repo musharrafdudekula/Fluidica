@@ -167,8 +167,10 @@ fun NowPlayingScreen(
     var offsetY by remember(liveSong.id) { mutableStateOf(0f) }
     var isVerticalDrag by remember { mutableStateOf(false) }
     var dragStartTime by remember { mutableStateOf(0L) }
-    val portraitScrollState = rememberScrollState()
     var hasFiredMinimizeHaptic by remember { mutableStateOf(false) }
+    var showUpNextSheet by rememberSaveable { mutableStateOf(false) }
+    var pullUpDistance by remember { mutableStateOf(0f) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val animatedOffsetY by animateFloatAsState(
         targetValue = offsetY,
@@ -225,10 +227,13 @@ fun NowPlayingScreen(
             .offset { IntOffset(0, animatedOffsetY.toInt()) }
             .background(baseBg)
             .background(ambientGradient)
-            .pointerInput(liveSong.id) {
+            // Swipe down to minimise, or up to open the queue. Landscape already shows the queue
+            .pointerInput(liveSong.id, isLandscape) {
+                val openQueueDistance = 48.dp.toPx()
                 detectDragGestures(
                     onDragStart = {
                         isVerticalDrag = false
+                        pullUpDistance = 0f
                         dragStartTime = System.currentTimeMillis()
                     },
                     onDragEnd = {
@@ -248,7 +253,8 @@ fun NowPlayingScreen(
                     },
                     onDrag = { change, dragAmount ->
                         if (!isVerticalDrag) {
-                            if (dragAmount.y > 0 && portraitScrollState.value == 0 && abs(dragAmount.y) > abs(dragAmount.x)) {
+                            val canSwipeThisWay = dragAmount.y > 0 || !isLandscape
+                            if (canSwipeThisWay && abs(dragAmount.y) > abs(dragAmount.x)) {
                                 isVerticalDrag = true
                                 viewModel.triggerHaptic(HapticStrength.LIGHT)
                             }
@@ -261,14 +267,18 @@ fun NowPlayingScreen(
                                     viewModel.triggerHaptic(HapticStrength.MEDIUM)
                                     hasFiredMinimizeHaptic = true
                                 }
+                            } else if (!isLandscape) {
+                                pullUpDistance -= dragAmount.y
+                                if (pullUpDistance > openQueueDistance && !showUpNextSheet) {
+                                    viewModel.triggerHaptic(HapticStrength.MEDIUM)
+                                    showUpNextSheet = true
+                                }
                             }
                         }
                     }
                 )
             }
     ) {
-        val configuration = LocalConfiguration.current
-        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (isLandscape) {
             NowPlayingLandscapeContent(
                 viewModel = viewModel,
@@ -284,6 +294,8 @@ fun NowPlayingScreen(
                 playbackState = playbackState,
                 onMoreClick = onMoreClick,
                 onGoToQueue = onGoToQueue,
+                showUpNextSheet = showUpNextSheet,
+                onShowUpNextSheet = { showUpNextSheet = it },
                 dragOffsetY = animatedOffsetY
             )
         }
@@ -390,6 +402,8 @@ private fun NowPlayingPortraitContent(
     playbackState: PlaybackState,
     onMoreClick: (SongEntity) -> Unit,
     onGoToQueue: () -> Unit,
+    showUpNextSheet: Boolean,
+    onShowUpNextSheet: (Boolean) -> Unit,
     dragOffsetY: Float
 ) {
     val currentPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
@@ -418,7 +432,6 @@ private fun NowPlayingPortraitContent(
 
     var showDevicePickerSheet by remember { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
-    var showUpNextSheet by remember { mutableStateOf(false) }
     var showSleepTimerMenu by remember { mutableStateOf(false) }
     var showRemainingTime by rememberSaveable { mutableStateOf(true) }
 
@@ -454,16 +467,7 @@ private fun NowPlayingPortraitContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 8.dp)
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDrag = { _, dragAmount ->
-                            if (dragAmount.y > 10f) {
-                                viewModel.dismissNowPlaying()
-                            }
-                        }
-                    )
-                },
+                .padding(top = 6.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -863,7 +867,7 @@ private fun NowPlayingPortraitContent(
             }
 
             IconButton(
-                onClick = { showUpNextSheet = true },
+                onClick = { onShowUpNextSheet(true) },
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("now_playing_queue_button")
@@ -905,7 +909,7 @@ private fun NowPlayingPortraitContent(
     if (showUpNextSheet) {
         val queueSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { showUpNextSheet = false },
+            onDismissRequest = { onShowUpNextSheet(false) },
             sheetState = queueSheetState,
             containerColor = FluidicaTheme.colors.surface.copy(alpha = if (isDark) 0.96f else 0.98f),
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -928,7 +932,7 @@ private fun NowPlayingPortraitContent(
                             .clip(FluidicaFullShape)
                             .background(MaterialTheme.colorScheme.secondary)
                             .clickable {
-                                showUpNextSheet = false
+                                onShowUpNextSheet(false)
                                 showDevicePickerSheet = true
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -955,7 +959,7 @@ private fun NowPlayingPortraitContent(
                     isPlaybackPlaying = isPlaying,
                     onMoreClick = onMoreClick,
                     onOpenFullQueue = {
-                        showUpNextSheet = false
+                        onShowUpNextSheet(false)
                         onGoToQueue()
                     }
                 )

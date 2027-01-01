@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 class MusicRepository(
@@ -17,7 +18,11 @@ class MusicRepository(
 ) {
     private val TAG = "MusicRepository"
 
-    val allSongsFlow: Flow<List<SongEntity>> = songDao.getAllSongs()
+    val allSongsFlow: Flow<List<SongEntity>> = songDao.getAllSongs().map { hideDemoSongs(it) }
+
+    suspend fun likeSongs(ids: Collection<Long>) {
+        ids.chunked(500).forEach { songDao.likeSongs(it) }
+    }
 
     suspend fun getSongById(id: Long): SongEntity? {
         return songDao.getSongById(id)

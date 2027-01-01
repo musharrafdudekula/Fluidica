@@ -258,14 +258,15 @@ fun FolderDetailOverlay(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = folder.path,
+                    text = folder.name,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${folder.songs.size} ${if (folder.songs.size == 1) "track" else "tracks"}",
+                    text = "${folder.songs.size} ${if (folder.songs.size == 1) "song" else "songs"}" +
+                        if (folder.location != folder.name) " · ${folder.location}" else "",
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -360,4 +361,23 @@ data class AlbumItem(
 data class FolderItem(
     val path: String,
     val songs: List<SongEntity>
-)
+) {
+    /** The path as people know it, such as "Internal storage/Music". */
+    val location: String
+        get() = path
+            .replaceFirst(Regex("^/storage/emulated/\\d+"), "Internal storage")
+            .replaceFirst(Regex("^/storage/[^/]+"), "SD card")
+
+    val name: String get() = location.substringAfterLast('/')
+}
+
+const val IMPORTED_FOLDER = "Imported songs"
+
+/** Groups songs by the folder they are in. Songs imported from links share one group. */
+fun groupSongsByFolder(songs: List<SongEntity>): List<FolderItem> =
+    songs.filter { !it.isDemo && !it.filePath.isNullOrBlank() }
+        .groupBy { song ->
+            if (song.dataUri.startsWith("content://")) song.filePath!!.substringBeforeLast('/') else IMPORTED_FOLDER
+        }
+        .map { (path, folderSongs) -> FolderItem(path, folderSongs) }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })

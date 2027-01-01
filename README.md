@@ -44,16 +44,18 @@ Fluidica plays the music already on your phone. It scans your storage, sorts you
 
 ## Features
 
-### What's New in v1.0.3
+### What's New in v1.1.0
 
-Fluidica now pauses when your phone rings, works with headset buttons and Android's media controls, and blends songs properly with crossfade. New installs start with a short app tour, the sleep timer can stop at the end of a track or queue, and you can send feature requests from Settings. This version installs as a new app, so read the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.0.3) before you update.
+Make a ringtone from any part of a song, edit song details inside the file, sort your songs and browse them by folder. Fluidica also brings back your queue when you reopen it, and can back up your playlists. See the [release notes](https://github.com/musharrafdudekula/Fluidica/releases/tag/v1.1.0) for everything in this version.
 
 <details>
 <summary><b>Library</b></summary>
 
 - **Local scan:** Finds the music on your phone and reads its title, artist, album and genre.
-- **Your Library:** Browse by playlists, songs, albums, artists and downloads.
-- **Playlists:** Create your own, next to Liked Songs, All Music and Recently Added.
+- **Your Library:** Browse by playlists, songs, albums, artists, folders and downloads, and sort your songs.
+- **Playlists:** Create your own, next to Liked Songs, All Music and Recently Added. Back them up to a file and restore them.
+- **Edit song info:** Change the title, artist, album, genre and more. Changes are saved in the song's file.
+- **Ringtone maker:** Cut any part of a song and set it as your ringtone.
 - **Search:** Look up songs, artists and albums as you type, or browse by genre.
 - **Home:** Quick tiles, Instant Mix, Jump back in, top artists and recently played.
 
@@ -62,15 +64,15 @@ Fluidica now pauses when your phone rings, works with headset buttons and Androi
 <details>
 <summary><b>Player</b></summary>
 
-- **Now Playing:** Large artwork, seek bar, shuffle, repeat, like and share.
+- **Now Playing:** Large artwork, seek bar, shuffle, repeat, like and share. Swipe up for the queue, or down to minimise.
 - **Synced lyrics:** Fetch lyrics from LRCLIB and tap a line to jump to it.
-- **Queue:** Play next, add to queue, reorder and remove songs.
+- **Queue:** Play next, add to queue, reorder and remove songs. It comes back when you reopen the app.
 - **Mini player:** Stays at the bottom of every tab. Swipe it to skip.
 - **System controls:** Play, pause, skip, seek and like from the notification or lock screen.
 - **Headphones:** Headset buttons work, and music pauses when you unplug them.
 - **App tour:** Five short slides on first launch, and a What's new pop-up after updates.
 - **Feature requests:** Send your ideas to the developer from Settings.
-- **Calls:** Music pauses when your phone rings, even on silent, and carries on after the call.
+- **Calls:** Music pauses when your phone rings and carries on after the call.
 
 </details>
 
@@ -171,7 +173,8 @@ No API keys are needed.
 |---|---|
 | Music and audio (storage on Android 12 and older) | To find the songs on your phone |
 | Notifications | To show the playback controls |
-| Phone (optional) | To pause when your phone rings. Fluidica only sees that a call is coming in, not who is calling |
+| Changing a song file | To save edited details. Android 10 and newer ask for each file |
+| Changing system settings (optional) | To set a ringtone you made |
 | [LRCLIB](https://lrclib.net) | Lyrics. Receives the song title and artist when you tap Fetch |
 | [Deezer API](https://developers.deezer.com) | Artist photos. Receives the artist name |
 | [SoundHelix](https://www.soundhelix.com) | Streams the three demo tracks |
@@ -206,6 +209,7 @@ If Fluidica is useful to you, give the repo a star, and [open an issue](https://
 | [SoundHelix](https://www.soundhelix.com) | Demo tracks |
 | [Outfit](https://fonts.google.com/specimen/Outfit) | The app's typeface |
 | [Coil](https://coil-kt.github.io/coil/) and [OkHttp](https://square.github.io/okhttp/) | Images and networking |
+| [TagLib](https://taglib.org) and its [Android library](https://github.com/Kyant0/taglib) | Reading and writing song details |
 | [Jetpack Compose](https://developer.android.com/compose) | The app's interface |
 | [Google AI Studio](https://aistudio.google.com) | Building and testing the app |
 

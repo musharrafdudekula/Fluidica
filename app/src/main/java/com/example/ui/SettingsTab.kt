@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Storage
@@ -133,7 +135,8 @@ import kotlin.math.roundToInt
 fun SettingsTab(
     viewModel: MusicViewModel,
     onScanClick: () -> Unit = { viewModel.scanFiles() },
-    onRequestPhonePermission: () -> Unit = {},
+    onBackUpPlaylists: () -> Unit = {},
+    onRestorePlaylists: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val themePreset by viewModel.themePreset.collectAsStateWithLifecycle()
@@ -152,7 +155,6 @@ fun SettingsTab(
     val isFade by viewModel.isFadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsStateWithLifecycle()
     val isSmartShuffleEnabled by viewModel.isSmartShuffleEnabled.collectAsStateWithLifecycle()
-    val hasPhonePermission by viewModel.hasPhonePermission.collectAsStateWithLifecycle()
     val isNormalizationEnabled by viewModel.volumeNormalizationEnabled.collectAsStateWithLifecycle()
     val isDynamicThemeEnabled by viewModel.dynamicThemeEnabled.collectAsStateWithLifecycle()
 
@@ -175,6 +177,7 @@ fun SettingsTab(
         primaryColor
     }
 
+    val customPlaylists by viewModel.customPlaylists.collectAsStateWithLifecycle()
     val localTrackCount = remember(songs) { songs.count { !it.isDemo } }
 
     var showSavePresetDialog by remember { mutableStateOf(false) }
@@ -268,7 +271,7 @@ fun SettingsTab(
             },
             text = {
                 Text(
-                    text = "Removes scanned local and imported entries from Fluidica's database. Built-in demo tracks remain available and audio files on your phone are untouched.",
+                    text = "Removes scanned local and imported entries from Fluidica's database. The demo tracks come back, and audio files on your phone are untouched.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -489,19 +492,6 @@ fun SettingsTab(
                                 onCheckedChange = { viewModel.setSmartShuffleEnabled(it) },
                                 switchTestTag = "settings_weighted_shuffle_switch"
                             )
-
-                            // Pausing for calls is always on, but Android has to allow it first
-                            if (!hasPhonePermission) {
-                                GroupRowDivider()
-
-                                SettingsGroupNavRow(
-                                    icon = Icons.Outlined.Smartphone,
-                                    title = "Allow Phone permission",
-                                    subtitle = "Lets music pause when your phone rings on silent",
-                                    onClick = onRequestPhonePermission,
-                                    modifier = Modifier.testTag("settings_phone_permission_row")
-                                )
-                            }
                         }
                     }
                 }
@@ -823,6 +813,36 @@ fun SettingsTab(
                                     )
                                 }
                             }
+
+                            GroupRowDivider()
+
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.Backup,
+                                title = "Back up playlists",
+                                subtitle = "Save playlists and liked songs to a file",
+                                onClick = {
+                                    if (customPlaylists.isEmpty() && songs.none { it.isFavorite }) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Create a playlist or like a song first.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        onBackUpPlaylists()
+                                    }
+                                },
+                                modifier = Modifier.testTag("settings_backup_row")
+                            )
+
+                            GroupRowDivider()
+
+                            SettingsGroupNavRow(
+                                icon = Icons.Outlined.Restore,
+                                title = "Restore playlists",
+                                subtitle = "Add them back from a backup file",
+                                onClick = onRestorePlaylists,
+                                modifier = Modifier.testTag("settings_restore_row")
+                            )
 
                             GroupRowDivider()
 

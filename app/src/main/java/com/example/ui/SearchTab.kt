@@ -209,23 +209,30 @@ fun SearchTab(
         contentPadding = PaddingValues(bottom = 16.dp),
         flingBehavior = rememberLiquidFlingBehavior()
     ) {
-        // 1. Clean "Search" Header matching mockup
+        // 1. Title left, Settings right
         item(key = "search_header") {
-            Text(
-                text = "Search",
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
-                    .testTag("search_screen_title")
-            )
+                    .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Search",
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("search_screen_title")
+                )
+                SettingsHeaderButton(onClick = { viewModel.selectTab(MusicTab.SETTINGS) })
+            }
         }
 
         // 2. Prominent rounded search bar (foreground-colored / inverted background matching mockup)

@@ -36,10 +36,12 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.RingVolume
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Checkbox
@@ -364,7 +366,9 @@ fun FluidicaSongActionsBottomSheet(
     onDismiss: () -> Unit,
     onNavigateToArtist: (String) -> Unit,
     onNavigateToAlbum: (String) -> Unit,
-    onShowAddToPlaylist: (SongEntity) -> Unit
+    onShowAddToPlaylist: (SongEntity) -> Unit,
+    onEditInfo: (SongEntity) -> Unit,
+    onMakeRingtone: (SongEntity) -> Unit
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
@@ -547,6 +551,28 @@ fun FluidicaSongActionsBottomSheet(
                     },
                     testTag = "sheet_action_go_to_album"
                 )
+
+                SongSheetActionRow(
+                    icon = Icons.Default.Edit,
+                    title = "Edit Song Info",
+                    onClick = {
+                        onEditInfo(liveSong)
+                        onDismiss()
+                    },
+                    testTag = "sheet_action_edit_info"
+                )
+
+                if (!liveSong.isDemo) {
+                    SongSheetActionRow(
+                        icon = Icons.Default.RingVolume,
+                        title = "Make Ringtone",
+                        onClick = {
+                            onMakeRingtone(liveSong)
+                            onDismiss()
+                        },
+                        testTag = "sheet_action_make_ringtone"
+                    )
+                }
 
                 SongSheetActionRow(
                     icon = Icons.Default.Share,

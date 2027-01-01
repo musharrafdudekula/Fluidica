@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -329,19 +328,7 @@ fun HomeTab(
                         }
                     }
 
-                    IconButton(
-                        onClick = { viewModel.selectTab(MusicTab.SETTINGS) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("settings_header_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    SettingsHeaderButton(onClick = { viewModel.selectTab(MusicTab.SETTINGS) })
                 }
             }
         }

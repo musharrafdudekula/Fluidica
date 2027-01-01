@@ -71,15 +71,6 @@ class AudioPlayerManager(rawContext: Context) {
         handleFocusAction(focusPolicy.onPhoneBusyChange(isBusy, playWhenReady))
     }
 
-    private val _hasPhonePermission = MutableStateFlow(phoneRingMonitor.hasPermission)
-    val hasPhonePermission: StateFlow<Boolean> = _hasPhonePermission.asStateFlow()
-
-    /** Always on. Call again when the Phone permission may have changed. */
-    fun watchForCalls() {
-        phoneRingMonitor.start()
-        _hasPhonePermission.value = phoneRingMonitor.hasPermission
-    }
-
     private fun onAudioFocusChange(focusChange: Int) {
         handleFocusAction(focusPolicy.onFocusChange(focusChange, playWhenReady))
     }
@@ -334,7 +325,7 @@ class AudioPlayerManager(rawContext: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to register noisy receiver", e)
         }
-        watchForCalls()
+        phoneRingMonitor.start()
         loadRecentlyPlayed()
     }
 
@@ -496,6 +487,52 @@ class AudioPlayerManager(rawContext: Context) {
         }
     }
 
+    /** The order to go back to when shuffle is turned off. */
+    val unshuffledQueue: List<SongEntity> get() = originalQueue
+
+    /** Shows edited details everywhere a copy of the song is kept. */
+    fun updateSongDetails(song: SongEntity) {
+        fun List<SongEntity>.updated() = map { if (it.id == song.id) song else it }
+        _queue.value = _queue.value.updated()
+        originalQueue = originalQueue.updated()
+        when (val state = _playbackState.value) {
+            is PlaybackState.Playing -> if (state.song.id == song.id) _playbackState.value = PlaybackState.Playing(song)
+            is PlaybackState.Paused -> if (state.song.id == song.id) _playbackState.value = PlaybackState.Paused(song)
+            else -> {}
+        }
+    }
+
+    /**
+     * Lets go of the song's file so it can be changed, keeping the position.
+     * Returns true if it was playing, in which case call [resume] afterwards.
+     */
+    fun releaseFile(songId: Long): Boolean {
+        resetCrossfade() // The next song may already be open
+        val song = _queue.value.getOrNull(_currentIndex.value)
+        if (song?.id != songId || mediaPlayer == null) return false
+        val wasPlaying = playWhenReady
+        pausePlayback(fade = false)
+        stopProgressTracker()
+        mediaPlayer?.release()
+        mediaPlayer = null
+        _playbackState.value = PlaybackState.Paused(song)
+        return wasPlaying
+    }
+
+    /** Brings back the queue from the last time the app was open, paused where it stopped. */
+    fun restoreQueue(saved: RestoredQueue) {
+        val song = saved.songs.getOrNull(saved.index) ?: return
+        if (_playbackState.value !is PlaybackState.Idle) return
+        originalQueue = saved.unshuffledSongs
+        _queue.value = saved.songs
+        _currentIndex.value = saved.index
+        _isShuffleEnabled.value = saved.isShuffled
+        _repeatMode.value = saved.repeatMode
+        _duration.value = song.duration
+        _currentPosition.value = saved.positionMs
+        _playbackState.value = PlaybackState.Paused(song)
+    }
+
     fun setPlaylist(songs: List<SongEntity>, startIndex: Int = 0) {
         originalQueue = songs
         if (songs.isEmpty()) {
@@ -549,14 +586,14 @@ class AudioPlayerManager(rawContext: Context) {
         }
     }
 
-    fun play(song: SongEntity) {
+    fun play(song: SongEntity, startAtMs: Long = 0L) {
         focusPolicy.onUserAction()
         resetCrossfade()
         fadeJob?.cancel()
         stopProgressTracker()
         val canPlay = requestAudioFocus()
         _playbackState.value = PlaybackState.Loading
-        _currentPosition.value = 0L
+        _currentPosition.value = startAtMs
         _duration.value = song.duration
 
         // Update currentIndex if song is in queue
@@ -601,6 +638,11 @@ class AudioPlayerManager(rawContext: Context) {
                     initEqualizer(mp.audioSessionId)
                     initVolumeNormalizer(mp.audioSessionId)
                     _duration.value = mp.duration.toLong()
+                    if (startAtMs > 0 && startAtMs < mp.duration - 1000) {
+                        mp.seekTo(startAtMs.toInt())
+                    } else {
+                        _currentPosition.value = 0L
+                    }
                     if (playWhenReady) {
                         startPrimary(mp, song, fadeInMs = 500)
                     } else {
@@ -766,7 +808,7 @@ class AudioPlayerManager(rawContext: Context) {
                 val mp = mediaPlayer
                 if (mp == null) {
                     // The song was restored at launch, or could not start during a call
-                    play(state.song)
+                    play(state.song, startAtMs = _currentPosition.value)
                     return
                 }
                 if (!requestAudioFocus()) return
@@ -790,6 +832,11 @@ class AudioPlayerManager(rawContext: Context) {
 
     fun seekTo(positionMs: Long) {
         resetCrossfade()
+        if (mediaPlayer == null && _playbackState.value is PlaybackState.Paused) {
+            // Restored at launch and not loaded yet, so playback will start from here
+            _currentPosition.value = positionMs
+            return
+        }
         mediaPlayer?.let { mp ->
             try {
                 mp.seekTo(positionMs.toInt())

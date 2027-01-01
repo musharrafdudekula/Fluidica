@@ -1,5 +1,6 @@
 package com.example
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -27,7 +28,9 @@ data class SongEntity(
     val isFavorite: Boolean = false,
     val isDemo: Boolean = false,
     val genre: String? = null,
-    val filePath: String? = null
+    val filePath: String? = null,
+    /** The user changed the title, artist or album in Fluidica, so scans must not overwrite them. */
+    @ColumnInfo(defaultValue = "0") val isEdited: Boolean = false
 ) {
     val durationText: String
         get() {
@@ -55,6 +58,9 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE isDemo = 0 AND dataUri LIKE 'content://%'")
     suspend fun getScannedSongs(): List<SongEntity>
 
+    @Query("UPDATE songs SET isFavorite = 1 WHERE id IN (:ids)")
+    suspend fun likeSongs(ids: List<Long>)
+
     @Query("SELECT COUNT(*) FROM songs WHERE isDemo = 0 AND dataUri LIKE 'content://%'")
     suspend fun countScannedSongs(): Int
 
@@ -77,8 +83,12 @@ interface SongDao {
     suspend fun deleteAllSongs()
 }
 
+/** The demo tracks are only there until the library has music of its own. */
+fun hideDemoSongs(songs: List<SongEntity>): List<SongEntity> =
+    if (songs.any { !it.isDemo }) songs.filter { !it.isDemo } else songs
+
 /**
- * Carries likes and saved lyrics over from the songs already in the library to a fresh scan.
+ * Carries likes, saved lyrics and edited song details over from the songs already in the library to a fresh scan.
  * A song is matched by its id, or by its file path if Android gave the file a new id.
  */
 fun mergeScannedSongs(existing: List<SongEntity>, scanned: List<SongEntity>): List<SongEntity> {
@@ -90,11 +100,22 @@ fun mergeScannedSongs(existing: List<SongEntity>, scanned: List<SongEntity>): Li
                 (old.title == song.title && old.artist == song.artist)
         }
         val old = sameId ?: song.filePath?.let { byPath[it] }
-        if (old == null) song else song.copy(isFavorite = old.isFavorite, lyrics = old.lyrics)
+        when {
+            old == null -> song
+            old.isEdited -> song.copy(
+                isFavorite = old.isFavorite,
+                lyrics = old.lyrics,
+                title = old.title,
+                artist = old.artist,
+                album = old.album,
+                isEdited = true
+            )
+            else -> song.copy(isFavorite = old.isFavorite, lyrics = old.lyrics)
+        }
     }
 }
 
-@Database(entities = [SongEntity::class], version = 3, exportSchema = false)
+@Database(entities = [SongEntity::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun songDao(): SongDao
 
@@ -107,6 +128,11 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE songs ADD COLUMN filePath TEXT")
+            }
+        }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN isEdited INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

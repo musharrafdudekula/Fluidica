@@ -11,10 +11,25 @@ data class ReleaseNote(val versionCode: Int, val versionName: String, val change
 object ReleaseNotes {
     val all = listOf(
         ReleaseNote(
+            versionCode = 5,
+            versionName = "1.1.0",
+            changes = listOf(
+                "Sort your songs by date added, name, artist or times played.",
+                "Browse your music by folder in Your Library.",
+                "Edit a song's title, artist, album, genre and more. Changes are saved in the file too.",
+                "Make a ringtone from any part of a song.",
+                "Rename and delete your playlists, or back them up to a file.",
+                "Reopening the app brings back your whole queue, right where you stopped.",
+                "The demo tracks disappear once you have music of your own.",
+                "Music still pauses for calls, but Fluidica no longer asks for the Phone permission.",
+                "Settings opens from every tab and brings you back to the same spot."
+            )
+        ),
+        ReleaseNote(
             versionCode = 4,
             versionName = "1.0.3",
             changes = listOf(
-                "Music pauses when your phone rings, even on silent, and carries on after the call.",
+                "Music pauses when your phone rings and carries on after the call.",
                 "Headset buttons and the lock screen now control your music.",
                 "Crossfade blends into the next song without starting it again.",
                 "The song shown when you reopen the app now starts when you tap play.",
